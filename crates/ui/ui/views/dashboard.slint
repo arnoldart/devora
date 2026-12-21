@@ -1,0 +1,155 @@
+import { Theme } from "../theme.slint";
+import { StatusBadge, StatusKind } from "../components/status_badge.slint";
+
+component MetricCard inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <string> detail;
+
+    horizontal-stretch: 1;
+    min-width: 160px;
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+
+        Text {
+            text: root.title;
+            font-size: 12px;
+            color: Theme.text-muted;
+        }
+        Text {
+            text: root.value;
+            font-size: 22px;
+            font-weight: 700;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            text: root.detail;
+            font-size: 12px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+    }
+}
+
+export component DashboardView {
+    in property <string> os-name: "";
+    in property <string> os-version: "";
+    in property <string> arch: "";
+    in property <string> app-version: "";
+    in property <int> services-total: 0;
+    in property <int> services-running: 0;
+
+    VerticalLayout {
+        padding: Theme.page-padding;
+        spacing: 16px;
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: "Dashboard";
+                font-size: 24px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: "Local environment overview";
+                font-size: 13px;
+                color: Theme.text-muted;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            MetricCard {
+                title: "Operating System";
+                value: root.os-name;
+                detail: root.os-version + " · " + root.arch;
+            }
+            MetricCard {
+                title: "Services Running";
+                value: root.services-running + " / " + root.services-total;
+                detail: "From the local registry";
+            }
+            MetricCard {
+                title: "Devora Version";
+                value: "v" + root.app-version;
+                detail: "Apache-2.0 licensed";
+            }
+        }
+
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+
+                StatusBadge { kind: StatusKind.running; }
+
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: "Environment ready";
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Local data directories and the SQLite registry are initialized.";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+
+                Text {
+                    text: "Getting started";
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "1. Open Services to manage Mailpit and PostgreSQL (available in Tahap 1).";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "2. Open Runtimes to detect and install PHP and Node.js (available in Tahap 2).";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "3. Open Projects to register a project and pin its runtime (available in Tahap 3).";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

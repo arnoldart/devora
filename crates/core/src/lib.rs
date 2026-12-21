@@ -1,0 +1,12 @@
+//! Application core: commands, events, and the coordinator that ties the
+//! platform, config, database, and (later) managers together.
+
+mod app;
+mod command;
+mod error;
+mod event;
+
+pub use app::AppCore;
+pub use command::AppCommand;
+pub use error::CoreError;
+pub use event::{AppEvent, AppState};

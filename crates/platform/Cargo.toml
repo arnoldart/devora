@@ -1,0 +1,13 @@
+[package]
+name = "devora-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+devora-domain = { workspace = true }
+directories = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

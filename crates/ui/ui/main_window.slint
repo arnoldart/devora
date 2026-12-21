@@ -1,0 +1,111 @@
+import { Theme } from "theme.slint";
+import { Sidebar } from "components/sidebar.slint";
+import { DashboardView } from "views/dashboard.slint";
+import { ServicesView } from "views/services.slint";
+import { RuntimesView } from "views/runtimes.slint";
+import { ProjectsView } from "views/projects.slint";
+import { PortsView } from "views/ports.slint";
+import { SettingsView } from "views/settings.slint";
+import { Button } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "Devora";
+    min-width: 960px;
+    min-height: 640px;
+    background: Theme.bg;
+    default-font-size: 14px;
+
+    in-out property <int> current-page: 0;
+    in property <string> os-name: "";
+    in property <string> os-version: "";
+    in property <string> arch: "";
+    in property <string> app-version: "";
+    in property <string> slint-version: "";
+    in property <string> data-dir: "";
+    in property <string> logs-dir: "";
+    in property <string> config-dir: "";
+    in property <int> services-total: 0;
+    in property <int> services-running: 0;
+    in-out property <string> error-message: "";
+
+    callback open-logs-folder();
+    callback open-data-folder();
+
+    HorizontalLayout {
+        Sidebar {
+            current-page: root.current-page;
+            navigate(page) => { root.current-page = page; }
+        }
+
+        Rectangle {
+            width: 1px;
+            background: Theme.border;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.bg;
+
+            if root.current-page == 0 : DashboardView {
+                os-name: root.os-name;
+                os-version: root.os-version;
+                arch: root.arch;
+                app-version: root.app-version;
+                services-total: root.services-total;
+                services-running: root.services-running;
+            }
+            if root.current-page == 1 : ServicesView { }
+            if root.current-page == 2 : RuntimesView { }
+            if root.current-page == 3 : ProjectsView { }
+            if root.current-page == 4 : PortsView { }
+            if root.current-page == 5 : SettingsView {
+                data-dir: root.data-dir;
+                logs-dir: root.logs-dir;
+                config-dir: root.config-dir;
+                app-version: root.app-version;
+                slint-version: root.slint-version;
+                open-logs-folder => { root.open-logs-folder(); }
+                open-data-folder => { root.open-data-folder(); }
+            }
+
+            // Error banner overlay, shown only when the core reports an error.
+            Rectangle {
+                visible: root.error-message != "";
+                x: 24px;
+                y: parent.height - 64px;
+                width: parent.width - 48px;
+                height: 44px;
+                background: Theme.danger-soft;
+                border-color: Theme.danger;
+                border-width: 1px;
+                border-radius: Theme.radius;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 8px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "✕";
+                        color: Theme.danger;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.error-message;
+                        color: Theme.danger;
+                        font-size: 13px;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "Dismiss";
+                        clicked => { root.error-message = ""; }
+                    }
+                }
+            }
+        }
+    }
+}

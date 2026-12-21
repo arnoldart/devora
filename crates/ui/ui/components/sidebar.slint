@@ -1,0 +1,136 @@
+import { Theme } from "../theme.slint";
+
+component SidebarItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 38px;
+    border-radius: Theme.radius;
+    background: root.active ? Theme.accent-soft : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.icon;
+            width: 20px;
+            font-size: 14px;
+            color: root.active ? Theme.accent : Theme.text-muted;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.label;
+            font-size: 14px;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.accent : Theme.text;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <int> current-page: 0;
+    callback navigate(int);
+
+    width: Theme.sidebar-width;
+    background: Theme.surface;
+
+    VerticalLayout {
+        padding-top: 20px;
+        padding-bottom: 16px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-bottom: 16px;
+            spacing: 8px;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 7px;
+                background: Theme.accent;
+
+                Text {
+                    text: "D";
+                    color: #ffffff;
+                    font-size: 15px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: "Devora";
+                color: Theme.text;
+                font-size: 17px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+
+        SidebarItem {
+            label: "Dashboard";
+            icon: "▦";
+            active: root.current-page == 0;
+            clicked => { root.navigate(0); }
+        }
+        SidebarItem {
+            label: "Services";
+            icon: "⚙";
+            active: root.current-page == 1;
+            clicked => { root.navigate(1); }
+        }
+        SidebarItem {
+            label: "Runtimes";
+            icon: "⬢";
+            active: root.current-page == 2;
+            clicked => { root.navigate(2); }
+        }
+        SidebarItem {
+            label: "Projects";
+            icon: "▣";
+            active: root.current-page == 3;
+            clicked => { root.navigate(3); }
+        }
+        SidebarItem {
+            label: "Ports";
+            icon: "⇄";
+            active: root.current-page == 4;
+            clicked => { root.navigate(4); }
+        }
+        SidebarItem {
+            label: "Settings";
+            icon: "☰";
+            active: root.current-page == 5;
+            clicked => { root.navigate(5); }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0px;
+            background: transparent;
+        }
+
+        Text {
+            text: "Local-first environment manager";
+            color: Theme.text-muted;
+            font-size: 11px;
+            wrap: word-wrap;
+            horizontal-alignment: left;
+        }
+    }
+}

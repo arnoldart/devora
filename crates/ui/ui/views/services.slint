@@ -1,0 +1,52 @@
+import { Theme } from "../theme.slint";
+import { StatusBadge, StatusKind } from "../components/status_badge.slint";
+
+export component ServicesView {
+    VerticalLayout {
+        padding: Theme.page-padding;
+        spacing: 12px;
+
+        Text {
+            text: "Services";
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        Text {
+            text: "Manage local services such as Mailpit and PostgreSQL.";
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    StatusBadge { kind: StatusKind.stopped; }
+                    Text {
+                        text: "Service controls arrive in Tahap 1";
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: "Detect existing installations or install managed versions of Mailpit and PostgreSQL, then start, stop, restart, inspect ports, and read logs from this page.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

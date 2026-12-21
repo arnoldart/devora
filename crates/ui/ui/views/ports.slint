@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+
+export component PortsView {
+    VerticalLayout {
+        padding: Theme.page-padding;
+        spacing: 12px;
+
+        Text {
+            text: "Ports";
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        Text {
+            text: "Inspect port usage and catch conflicts before starting a service.";
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                Text {
+                    text: "Port Inspector arrives in Tahap 1";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Check whether a port is available, see which process owns it when the OS allows it, and get clear conflict messages before a service starts.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

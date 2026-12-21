@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/desktop",
+    "crates/config",
+    "crates/core",
+    "crates/database",
+    "crates/domain",
+    "crates/logging",
+    "crates/platform",
+    "crates/ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+# Internal crates
+devora-config = { path = "crates/config" }
+devora-core = { path = "crates/core" }
+devora-database = { path = "crates/database" }
+devora-domain = { path = "crates/domain" }
+devora-logging = { path = "crates/logging" }
+devora-platform = { path = "crates/platform" }
+devora-ui = { path = "crates/ui" }
+
+# External crates
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+directories = "6.0.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+slint = "1.19.1"
+slint-build = "1.19.1"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "process", "time", "sync", "fs", "io-util"] }
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-appender = "0.2.6"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt", "registry"] }

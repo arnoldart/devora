@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+
+export component ProjectsView {
+    VerticalLayout {
+        padding: Theme.page-padding;
+        spacing: 12px;
+
+        Text {
+            text: "Projects";
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        Text {
+            text: "Register projects and pin runtime versions and services per project.";
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                Text {
+                    text: "Project workflow arrives in Tahap 3";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Project registration, runtime pinning, external editor and terminal shortcuts, and isolated project commands will live here.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

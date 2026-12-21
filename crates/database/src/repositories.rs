@@ -1,0 +1,346 @@
+use devora_domain::{
+    AppSetting, InstallSource, ProcessRecord, ProcessStatus, ServiceInstance, ServicePort,
+    ServiceStatus, ServiceType,
+};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+
+use crate::error::DatabaseError;
+use crate::migrations::now_rfc3339;
+
+fn parse_column<T>(
+    column: &'static str,
+    value: String,
+    parser: impl FnOnce(&str) -> Option<T>,
+) -> Result<T, DatabaseError> {
+    parser(&value).ok_or(DatabaseError::InvalidColumnValue { column, value })
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+pub struct SettingsRepository<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> SettingsRepository<'a> {
+    pub(crate) fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn get(&self, key: &str) -> Result<Option<String>, DatabaseError> {
+        self.conn
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn set(&self, key: &str, value: &str) -> Result<(), DatabaseError> {
+        self.conn.execute(
+            "INSERT INTO app_settings (key, value, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET
+                 value = excluded.value,
+                 updated_at = excluded.updated_at",
+            params![key, value, now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_all(&self) -> Result<Vec<AppSetting>, DatabaseError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT key, value, updated_at FROM app_settings ORDER BY key")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(AppSetting {
+                key: row.get(0)?,
+                value: row.get(1)?,
+                updated_at: row.get(2)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Services
+// ---------------------------------------------------------------------------
+
+pub struct ServiceRepository<'a> {
+    conn: &'a Connection,
+}
+
+struct ServiceRow {
+    id: String,
+    service_type: String,
+    name: String,
+    source: String,
+    version: String,
+    binary_path: String,
+    config_path: Option<String>,
+    data_dir: Option<String>,
+    ports_json: String,
+    status: String,
+    log_dir: String,
+    created_at: String,
+    updated_at: String,
+}
+
+const SERVICE_COLUMNS: &str = "id, service_type, name, source, version, binary_path, \
+     config_path, data_dir, ports_json, status, log_dir, created_at, updated_at";
+
+impl ServiceRow {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            service_type: row.get(1)?,
+            name: row.get(2)?,
+            source: row.get(3)?,
+            version: row.get(4)?,
+            binary_path: row.get(5)?,
+            config_path: row.get(6)?,
+            data_dir: row.get(7)?,
+            ports_json: row.get(8)?,
+            status: row.get(9)?,
+            log_dir: row.get(10)?,
+            created_at: row.get(11)?,
+            updated_at: row.get(12)?,
+        })
+    }
+
+    fn into_domain(self) -> Result<ServiceInstance, DatabaseError> {
+        let service_type = parse_column("service_type", self.service_type, ServiceType::parse)?;
+        let source = parse_column("source", self.source, InstallSource::parse)?;
+        let status = parse_column("status", self.status, ServiceStatus::parse)?;
+        let ports: Vec<ServicePort> = serde_json::from_str(&self.ports_json)?;
+        Ok(ServiceInstance {
+            id: self.id,
+            service_type,
+            name: self.name,
+            source,
+            version: self.version,
+            binary_path: self.binary_path,
+            config_path: self.config_path,
+            data_dir: self.data_dir,
+            ports,
+            status,
+            log_dir: self.log_dir,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+impl<'a> ServiceRepository<'a> {
+    pub(crate) fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn upsert(&self, instance: &ServiceInstance) -> Result<(), DatabaseError> {
+        let ports_json = serde_json::to_string(&instance.ports)?;
+        self.conn.execute(
+            "INSERT INTO service_instances (
+                 id, service_type, name, source, version, binary_path, config_path,
+                 data_dir, ports_json, status, log_dir, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(id) DO UPDATE SET
+                 service_type = excluded.service_type,
+                 name = excluded.name,
+                 source = excluded.source,
+                 version = excluded.version,
+                 binary_path = excluded.binary_path,
+                 config_path = excluded.config_path,
+                 data_dir = excluded.data_dir,
+                 ports_json = excluded.ports_json,
+                 status = excluded.status,
+                 log_dir = excluded.log_dir,
+                 updated_at = excluded.updated_at",
+            params![
+                instance.id,
+                instance.service_type.as_str(),
+                instance.name,
+                instance.source.as_str(),
+                instance.version,
+                instance.binary_path,
+                instance.config_path,
+                instance.data_dir,
+                ports_json,
+                instance.status.as_str(),
+                instance.log_dir,
+                instance.created_at,
+                instance.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list(&self) -> Result<Vec<ServiceInstance>, DatabaseError> {
+        let sql = format!("SELECT {SERVICE_COLUMNS} FROM service_instances ORDER BY name, id");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], ServiceRow::from_row)?;
+        let raw = rows.collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter().map(ServiceRow::into_domain).collect()
+    }
+
+    pub fn find_by_id(&self, id: &str) -> Result<Option<ServiceInstance>, DatabaseError> {
+        let sql = format!("SELECT {SERVICE_COLUMNS} FROM service_instances WHERE id = ?1");
+        let row = self
+            .conn
+            .query_row(&sql, [id], ServiceRow::from_row)
+            .optional()?;
+        row.map(ServiceRow::into_domain).transpose()
+    }
+
+    pub fn update_status(&self, id: &str, status: ServiceStatus) -> Result<bool, DatabaseError> {
+        let updated = self.conn.execute(
+            "UPDATE service_instances SET status = ?1, updated_at = ?2 WHERE id = ?3",
+            params![status.as_str(), now_rfc3339(), id],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn delete(&self, id: &str) -> Result<bool, DatabaseError> {
+        let deleted = self
+            .conn
+            .execute("DELETE FROM service_instances WHERE id = ?1", [id])?;
+        Ok(deleted > 0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Processes
+// ---------------------------------------------------------------------------
+
+pub struct ProcessRepository<'a> {
+    conn: &'a Connection,
+}
+
+struct ProcessRow {
+    id: String,
+    owner_type: String,
+    owner_id: String,
+    pid: i64,
+    process_start_token: Option<String>,
+    executable_path: String,
+    args_json: String,
+    status: String,
+    started_at: String,
+    stopped_at: Option<String>,
+    exit_code: Option<i32>,
+}
+
+const PROCESS_COLUMNS: &str = "id, owner_type, owner_id, pid, process_start_token, \
+     executable_path, args_json, status, started_at, stopped_at, exit_code";
+
+impl ProcessRow {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            owner_type: row.get(1)?,
+            owner_id: row.get(2)?,
+            pid: row.get(3)?,
+            process_start_token: row.get(4)?,
+            executable_path: row.get(5)?,
+            args_json: row.get(6)?,
+            status: row.get(7)?,
+            started_at: row.get(8)?,
+            stopped_at: row.get(9)?,
+            exit_code: row.get(10)?,
+        })
+    }
+
+    fn into_domain(self) -> Result<ProcessRecord, DatabaseError> {
+        let status = parse_column("status", self.status, ProcessStatus::parse)?;
+        let args: Vec<String> = serde_json::from_str(&self.args_json)?;
+        let pid = u32::try_from(self.pid).map_err(|_| DatabaseError::InvalidColumnValue {
+            column: "pid",
+            value: self.pid.to_string(),
+        })?;
+        Ok(ProcessRecord {
+            id: self.id,
+            owner_type: self.owner_type,
+            owner_id: self.owner_id,
+            pid,
+            process_start_token: self.process_start_token,
+            executable_path: self.executable_path,
+            args,
+            status,
+            started_at: self.started_at,
+            stopped_at: self.stopped_at,
+            exit_code: self.exit_code,
+        })
+    }
+}
+
+impl<'a> ProcessRepository<'a> {
+    pub(crate) fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn insert(&self, record: &ProcessRecord) -> Result<(), DatabaseError> {
+        let args_json = serde_json::to_string(&record.args)?;
+        self.conn.execute(
+            "INSERT INTO process_records (
+                 id, owner_type, owner_id, pid, process_start_token, executable_path,
+                 args_json, status, started_at, stopped_at, exit_code
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                record.id,
+                record.owner_type,
+                record.owner_id,
+                i64::from(record.pid),
+                record.process_start_token,
+                record.executable_path,
+                args_json,
+                record.status.as_str(),
+                record.started_at,
+                record.stopped_at,
+                record.exit_code,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Records whose process may still be alive and must be reconciled on startup.
+    pub fn find_active(&self) -> Result<Vec<ProcessRecord>, DatabaseError> {
+        let sql = format!(
+            "SELECT {PROCESS_COLUMNS} FROM process_records
+             WHERE status IN ('starting', 'running', 'stopping')
+             ORDER BY started_at, id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], ProcessRow::from_row)?;
+        let raw = rows.collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter().map(ProcessRow::into_domain).collect()
+    }
+
+    pub fn find_by_owner(
+        &self,
+        owner_type: &str,
+        owner_id: &str,
+    ) -> Result<Vec<ProcessRecord>, DatabaseError> {
+        let sql = format!(
+            "SELECT {PROCESS_COLUMNS} FROM process_records
+             WHERE owner_type = ?1 AND owner_id = ?2
+             ORDER BY started_at, id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![owner_type, owner_id], ProcessRow::from_row)?;
+        let raw = rows.collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter().map(ProcessRow::into_domain).collect()
+    }
+
+    pub fn mark_stopped(&self, id: &str, exit_code: Option<i32>) -> Result<bool, DatabaseError> {
+        let updated = self.conn.execute(
+            "UPDATE process_records
+             SET status = 'stopped', stopped_at = ?1, exit_code = ?2
+             WHERE id = ?3",
+            params![now_rfc3339(), exit_code, id],
+        )?;
+        Ok(updated > 0)
+    }
+}

@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+
+export component RuntimesView {
+    VerticalLayout {
+        padding: Theme.page-padding;
+        spacing: 12px;
+
+        Text {
+            text: "Runtimes";
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        Text {
+            text: "Detect and manage multiple versions of PHP and Node.js.";
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                Text {
+                    text: "Runtime Manager arrives in Tahap 2";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "External installations will be detected read-only, and managed versions will be downloaded with HTTPS and SHA-256 verification into the Devora runtimes directory.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

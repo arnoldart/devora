@@ -1,0 +1,17 @@
+[package]
+name = "devora-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+devora-config = { workspace = true }
+devora-database = { workspace = true }
+devora-domain = { workspace = true }
+devora-platform = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

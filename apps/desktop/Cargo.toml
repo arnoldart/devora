@@ -1,0 +1,15 @@
+[package]
+name = "devora-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+devora-config = { workspace = true }
+devora-core = { workspace = true }
+devora-logging = { workspace = true }
+devora-platform = { workspace = true }
+devora-ui = { workspace = true }
+slint = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

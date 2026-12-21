@@ -1,0 +1,90 @@
+import { Theme } from "../theme.slint";
+
+export enum StatusKind {
+    stopped,
+    starting,
+    running,
+    stopping,
+    failed,
+    unknown,
+}
+
+// Status is always shown with an icon AND a text label, never color alone.
+export component StatusBadge inherits Rectangle {
+    in property <StatusKind> kind: StatusKind.unknown;
+
+    pure function status-label(kind: StatusKind) -> string {
+        if kind == StatusKind.running {
+            return "Running";
+        }
+        if kind == StatusKind.stopped {
+            return "Stopped";
+        }
+        if kind == StatusKind.starting {
+            return "Starting";
+        }
+        if kind == StatusKind.stopping {
+            return "Stopping";
+        }
+        if kind == StatusKind.failed {
+            return "Failed";
+        }
+        return "Unknown";
+    }
+
+    pure function status-icon(kind: StatusKind) -> string {
+        if kind == StatusKind.running {
+            return "●";
+        }
+        if kind == StatusKind.stopped {
+            return "○";
+        }
+        if kind == StatusKind.starting {
+            return "◐";
+        }
+        if kind == StatusKind.stopping {
+            return "◑";
+        }
+        if kind == StatusKind.failed {
+            return "✕";
+        }
+        return "?";
+    }
+
+    out property <string> label: status-label(root.kind);
+    out property <string> icon: status-icon(root.kind);
+    out property <color> fg: root.kind == StatusKind.running ? Theme.success
+        : root.kind == StatusKind.failed ? Theme.danger
+        : root.kind == StatusKind.starting || root.kind == StatusKind.stopping ? Theme.warning
+        : Theme.text-muted;
+    out property <color> bg: root.kind == StatusKind.running ? Theme.success-soft
+        : root.kind == StatusKind.failed ? Theme.danger-soft
+        : root.kind == StatusKind.starting || root.kind == StatusKind.stopping ? Theme.warning-soft
+        : Theme.neutral-soft;
+
+    height: 26px;
+    background: root.bg;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: root.fg.with-alpha(0.25);
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        Text {
+            text: root.icon;
+            color: root.fg;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: root.fg;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
