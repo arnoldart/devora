@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { ServiceRow } from "../models.slint";
+import { ProjectRow, ServiceRow } from "../models.slint";
 import { InlineStatusBadge, StatusBadge, StatusHelpers, StatusKind } from "../components/status_badge.slint";
 import { Button, ScrollView } from "std-widgets.slint";
 
@@ -50,6 +50,7 @@ export component DashboardView {
     in property <int> services-failed: 0;
     in property <int> services-conflicts: 0;
     in property <[ServiceRow]> services;
+    in property <[ProjectRow]> projects;
 
     callback start-service(string);
     callback stop-service(string);
@@ -57,6 +58,7 @@ export component DashboardView {
     callback open-web-ui(string);
     callback open-services();
     callback open-ports();
+    callback open-projects();
 
     sv := ScrollView {
         width: 100%;
@@ -261,6 +263,91 @@ export component DashboardView {
                                 if service.can-open-web-ui : Button {
                                     text: "Web UI";
                                     clicked => { root.open-web-ui(service.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "Recent Projects";
+                            font-size: Theme.font-md;
+                            font-weight: 600;
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        if root.projects.length > 0 : Button {
+                            text: "Open Projects";
+                            clicked => { root.open-projects(); }
+                        }
+                    }
+
+                    if root.projects.length == 0 : VerticalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            text: "No projects registered yet. Register a project folder to pin runtimes and launch your editor or terminal.";
+                            font-size: Theme.font-sm;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Go to Projects";
+                                clicked => { root.open-projects(); }
+                            }
+                        }
+                    }
+
+                    if root.projects.length > 0 : VerticalLayout {
+                        spacing: 8px;
+
+                        for project in root.projects : Rectangle {
+                            background: Theme.surface-muted;
+                            border-radius: Theme.radius-sm;
+
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                cross-axis-alignment: center;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: project.name;
+                                        font-size: Theme.font-base;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: project.path;
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                                Button {
+                                    text: "Open";
+                                    clicked => { root.open-projects(); }
                                 }
                             }
                         }

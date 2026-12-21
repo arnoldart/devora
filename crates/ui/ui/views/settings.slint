@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { AboutSlint, Button, ScrollView } from "std-widgets.slint";
+import { AboutSlint, Button, LineEdit, ScrollView } from "std-widgets.slint";
 
 component PathRow inherits Rectangle {
     in property <string> label;
@@ -49,9 +49,11 @@ export component SettingsView {
     in property <string> config-dir: "";
     in property <string> app-version: "";
     in property <string> slint-version: "";
+    in-out property <string> external-editor: "code";
     callback open-logs-folder();
     callback open-data-folder();
     callback copy-text(string, string);
+    callback update-external-editor(string);
 
     sv := ScrollView {
         width: 100%;
@@ -105,6 +107,46 @@ export component SettingsView {
                         value: root.config-dir;
                         action-label: "";
                         copy(label, text) => { root.copy-text(label, text); }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: "Preferences";
+                        font-size: Theme.font-md;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "External editor command";
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        LineEdit {
+                            text <=> root.external-editor;
+                            placeholder-text: "e.g. code, zed, cursor, nvim";
+                            accessible-label: "External editor command";
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            text: "Save";
+                            clicked => { root.update-external-editor(root.external-editor); }
+                        }
                     }
                 }
             }

@@ -15,13 +15,15 @@ use devora_network_manager::PortInspector;
 use devora_platform::paths::AppDirectories;
 use devora_platform::ProcessMatch;
 use devora_process_manager::{ProcessError, ProcessExit, ProcessManager, SpawnRequest};
-use devora_runtime_manager::{self as runtime_mgr, RuntimeManager};
+use devora_project_manager as project_mgr;
+use devora_runtime_manager::{self as runtime_mgr, RuntimeEnv, RuntimeManager};
 use devora_service_manager::{manifest_for, platform_key, DetectedService, ServiceManager};
 use tokio::sync::oneshot;
 
 use crate::{
     AppCommand, AppEvent, AppState, CoreError, DetectedRuntimeView, DetectedServiceView,
-    ManagedOptionView, PortRowView, RuntimeManagedOptionView, RuntimeView, ServiceView,
+    ManagedOptionView, PortRowView, ProjectRuntimeView, ProjectServiceView, ProjectView,
+    RuntimeManagedOptionView, RuntimeView, ServiceView,
 };
 
 struct InstallProgress {
@@ -384,6 +386,60 @@ impl AppCore {
             })
             .collect();
         let runtime_managed_options = self.runtime_managed_options();
+        let external_editor = self
+            .db
+            .settings()
+            .get(project_mgr::DEFAULT_EDITOR_SETTING_KEY)?
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| project_mgr::DEFAULT_EDITOR.to_string());
+
+        let registered_projects = self.db.projects().list()?;
+        let runtime_by_id: HashMap<&str, &RuntimeInstallation> = registered_runtimes
+            .iter()
+            .map(|rt| (rt.id.as_str(), rt))
+            .collect();
+        let service_by_id: HashMap<&str, &ServiceInstance> =
+            services.iter().map(|svc| (svc.id.as_str(), svc)).collect();
+        let mut projects = Vec::with_capacity(registered_projects.len());
+        for project in &registered_projects {
+            let pins = self.db.projects().list_runtime_pins(&project.id)?;
+            let pinned_runtimes = pins
+                .into_iter()
+                .filter_map(|pin| {
+                    let rt = runtime_by_id.get(pin.runtime_installation_id.as_str())?;
+                    Some(ProjectRuntimeView {
+                        runtime_type: pin.runtime_type,
+                        runtime_installation_id: pin.runtime_installation_id,
+                        label: rt.name(),
+                        version: rt.version.clone(),
+                    })
+                })
+                .collect();
+            let links = self.db.projects().list_service_links(&project.id)?;
+            let linked_services = links
+                .into_iter()
+                .filter_map(|link| {
+                    let svc = service_by_id.get(link.service_instance_id.as_str())?;
+                    Some(ProjectServiceView {
+                        service_instance_id: link.service_instance_id,
+                        name: svc.name.clone(),
+                        service_type: svc.service_type,
+                        status: svc.status,
+                    })
+                })
+                .collect();
+            let has_devora_config =
+                project_mgr::project_config_path(Path::new(&project.path)).is_file();
+            projects.push(ProjectView {
+                id: project.id.clone(),
+                name: project.name.clone(),
+                path: project.path.clone(),
+                last_opened_at: project.last_opened_at.clone().unwrap_or_default(),
+                has_devora_config,
+                pinned_runtimes,
+                linked_services,
+            });
+        }
 
         Ok(AppState {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -396,6 +452,7 @@ impl AppCore {
             service_total: services.len(),
             service_running,
             database_ready: true,
+            external_editor,
             services: service_views,
             detected_services,
             managed_options,
@@ -403,6 +460,7 @@ impl AppCore {
             runtimes: runtime_views,
             detected_runtimes,
             runtime_managed_options,
+            projects,
         })
     }
 
@@ -589,6 +647,35 @@ impl AppCore {
             AppCommand::SetDefaultRuntime { id } => self.set_default_runtime_impl(&id),
             AppCommand::RemoveRuntime { id, confirmed } => self.remove_runtime_impl(&id, confirmed),
             AppCommand::RefreshRuntimes => self.state_events(),
+            AppCommand::RegisterProject { name, path } => {
+                self.register_project_impl(name.as_deref(), &path)
+            }
+            AppCommand::RenameProject { id, name } => self.rename_project_impl(&id, &name),
+            AppCommand::RemoveProject { id } => self.remove_project_impl(&id),
+            AppCommand::PinProjectRuntime {
+                project_id,
+                runtime_type,
+                runtime_installation_id,
+            } => self.pin_project_runtime_impl(&project_id, runtime_type, &runtime_installation_id),
+            AppCommand::UnpinProjectRuntime {
+                project_id,
+                runtime_type,
+            } => self.unpin_project_runtime_impl(&project_id, runtime_type),
+            AppCommand::LinkProjectService {
+                project_id,
+                service_instance_id,
+            } => self.link_project_service_impl(&project_id, &service_instance_id),
+            AppCommand::UnlinkProjectService {
+                project_id,
+                service_instance_id,
+            } => self.unlink_project_service_impl(&project_id, &service_instance_id),
+            AppCommand::OpenProjectFolder { id } => self.open_project_folder_impl(&id),
+            AppCommand::OpenProjectEditor { id } => self.open_project_editor_impl(&id),
+            AppCommand::OpenProjectTerminal { id } => self.open_project_terminal_impl(&id),
+            AppCommand::RunProjectCommand { id, command } => {
+                self.run_project_command_impl(&id, &command)
+            }
+            AppCommand::WriteProjectConfig { id } => self.write_project_config_impl(&id),
         }
     }
 
@@ -1150,7 +1237,20 @@ impl AppCore {
                     }
                 }
             }
-            // Tahap 3 will also check `project_runtimes` references here.
+        }
+
+        if let Ok(projects) = self.db.projects().find_projects_using_runtime(id) {
+            if !projects.is_empty() {
+                let names = projects
+                    .iter()
+                    .map(|project| project.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return error_event(format!(
+                    "Cannot remove {}: it is pinned by project(s) {names}. Unpin it from those projects first.",
+                    runtime.name()
+                ));
+            }
         }
 
         if let Err(error) = self.db.runtimes().delete(id) {
@@ -1837,6 +1937,292 @@ impl AppCore {
         match self.snapshot() {
             Ok(state) => vec![AppEvent::StateUpdated(Box::new(state))],
             Err(error) => error_event(format!("Failed to refresh state: {error}")),
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Tahap 3: projects
+    // -----------------------------------------------------------------------
+
+    fn register_project_impl(&self, name: Option<&str>, raw_path: &str) -> Vec<AppEvent> {
+        let project = match project_mgr::create_project(name, raw_path) {
+            Ok(project) => project,
+            Err(error) => return error_event(error.to_string()),
+        };
+        if let Ok(Some(existing)) = self.db.projects().find_by_path(&project.path) {
+            return error_event(format!(
+                "Project '{}' is already registered for {}",
+                existing.name, existing.path
+            ));
+        }
+        if let Err(error) = self.db.projects().upsert(&project) {
+            return error_event(format!("Failed to save project: {error}"));
+        }
+        let mut events = self.state_events();
+        events.push(AppEvent::NoticeOccurred {
+            message: format!("Registered project '{}'", project.name),
+        });
+        events
+    }
+
+    fn rename_project_impl(&self, id: &str, name: &str) -> Vec<AppEvent> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return error_event("Project name cannot be empty");
+        }
+        match self.db.projects().rename(id, trimmed) {
+            Ok(true) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: format!("Renamed project to '{trimmed}'"),
+                });
+                events
+            }
+            Ok(false) => error_event(format!("Project '{id}' was not found")),
+            Err(error) => error_event(format!("Failed to rename project: {error}")),
+        }
+    }
+
+    fn remove_project_impl(&self, id: &str) -> Vec<AppEvent> {
+        let project = match self.db.projects().find_by_id(id) {
+            Ok(Some(project)) => project,
+            Ok(None) => return error_event(format!("Project '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load project: {error}")),
+        };
+        if let Err(error) = self.db.projects().delete(id) {
+            return error_event(format!("Failed to remove project: {error}"));
+        }
+        let mut events = self.state_events();
+        events.push(AppEvent::NoticeOccurred {
+            message: format!(
+                "Removed project '{}' from Devora (project files were kept)",
+                project.name
+            ),
+        });
+        events
+    }
+
+    fn pin_project_runtime_impl(
+        &self,
+        project_id: &str,
+        runtime_type: RuntimeType,
+        runtime_installation_id: &str,
+    ) -> Vec<AppEvent> {
+        let runtime = match self.db.runtimes().find_by_id(runtime_installation_id) {
+            Ok(Some(rt)) => rt,
+            Ok(None) => {
+                return error_event(format!("Runtime '{runtime_installation_id}' was not found"))
+            }
+            Err(error) => return error_event(format!("Failed to load runtime: {error}")),
+        };
+        if runtime.runtime_type != runtime_type {
+            return error_event(format!(
+                "Runtime {} is not a {} installation",
+                runtime.name(),
+                runtime_type.display_name()
+            ));
+        }
+        if let Err(error) =
+            self.db
+                .projects()
+                .pin_runtime(project_id, runtime_type, runtime_installation_id)
+        {
+            return error_event(format!("Failed to pin runtime: {error}"));
+        }
+        let mut events = self.state_events();
+        events.push(AppEvent::NoticeOccurred {
+            message: format!("Pinned {} to project", runtime.name()),
+        });
+        events
+    }
+
+    fn unpin_project_runtime_impl(
+        &self,
+        project_id: &str,
+        runtime_type: RuntimeType,
+    ) -> Vec<AppEvent> {
+        if let Err(error) = self.db.projects().unpin_runtime(project_id, runtime_type) {
+            return error_event(format!("Failed to unpin runtime: {error}"));
+        }
+        self.state_events()
+    }
+
+    fn link_project_service_impl(
+        &self,
+        project_id: &str,
+        service_instance_id: &str,
+    ) -> Vec<AppEvent> {
+        if let Err(error) = self
+            .db
+            .projects()
+            .link_service(project_id, service_instance_id)
+        {
+            return error_event(format!("Failed to link service: {error}"));
+        }
+        self.state_events()
+    }
+
+    fn unlink_project_service_impl(
+        &self,
+        project_id: &str,
+        service_instance_id: &str,
+    ) -> Vec<AppEvent> {
+        if let Err(error) = self
+            .db
+            .projects()
+            .unlink_service(project_id, service_instance_id)
+        {
+            return error_event(format!("Failed to unlink service: {error}"));
+        }
+        self.state_events()
+    }
+
+    fn project_runtime_envs(&self, project_id: &str) -> Result<Vec<RuntimeEnv>, CoreError> {
+        let pins = self.db.projects().list_runtime_pins(project_id)?;
+        let mut envs = Vec::new();
+        for pin in pins {
+            if let Some(runtime) = self
+                .db
+                .runtimes()
+                .find_by_id(&pin.runtime_installation_id)?
+            {
+                let env = self
+                    .runtimes
+                    .adapter(runtime.runtime_type)
+                    .map(|adapter| adapter.resolve_env(&runtime))
+                    .unwrap_or_default();
+                envs.push(env);
+            }
+        }
+        Ok(envs)
+    }
+
+    fn open_project_folder_impl(&self, id: &str) -> Vec<AppEvent> {
+        let project = match self.db.projects().find_by_id(id) {
+            Ok(Some(project)) => project,
+            Ok(None) => return error_event(format!("Project '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load project: {error}")),
+        };
+        if let Err(error) = devora_platform::open_in_file_manager(Path::new(&project.path)) {
+            return error_event(error.to_string());
+        }
+        let _ = self.db.projects().touch_last_opened(id);
+        self.state_events()
+    }
+
+    fn open_project_editor_impl(&self, id: &str) -> Vec<AppEvent> {
+        let project = match self.db.projects().find_by_id(id) {
+            Ok(Some(project)) => project,
+            Ok(None) => return error_event(format!("Project '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load project: {error}")),
+        };
+        let editor = self
+            .db
+            .settings()
+            .get(project_mgr::DEFAULT_EDITOR_SETTING_KEY)
+            .ok()
+            .flatten()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| project_mgr::DEFAULT_EDITOR.to_string());
+        if let Err(error) = project_mgr::open_in_editor(&editor, Path::new(&project.path)) {
+            return error_event(error.to_string());
+        }
+        let _ = self.db.projects().touch_last_opened(id);
+        let mut events = self.state_events();
+        events.push(AppEvent::NoticeOccurred {
+            message: format!("Opened '{}' in {editor}", project.name),
+        });
+        events
+    }
+
+    fn open_project_terminal_impl(&self, id: &str) -> Vec<AppEvent> {
+        let project = match self.db.projects().find_by_id(id) {
+            Ok(Some(project)) => project,
+            Ok(None) => return error_event(format!("Project '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load project: {error}")),
+        };
+        let envs = match self.project_runtime_envs(id) {
+            Ok(envs) => envs,
+            Err(error) => {
+                return error_event(format!("Failed to resolve project runtimes: {error}"))
+            }
+        };
+        if let Err(error) = project_mgr::open_in_terminal(Path::new(&project.path), &envs) {
+            return error_event(error.to_string());
+        }
+        let _ = self.db.projects().touch_last_opened(id);
+        self.state_events()
+    }
+
+    fn run_project_command_impl(&self, id: &str, command: &str) -> Vec<AppEvent> {
+        let project = match self.db.projects().find_by_id(id) {
+            Ok(Some(project)) => project,
+            Ok(None) => return error_event(format!("Project '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load project: {error}")),
+        };
+        let envs = match self.project_runtime_envs(id) {
+            Ok(envs) => envs,
+            Err(error) => {
+                return error_event(format!("Failed to resolve project runtimes: {error}"))
+            }
+        };
+        let output =
+            match project_mgr::run_project_command(Path::new(&project.path), command, &envs) {
+                Ok(output) => output,
+                Err(error) => return error_event(error.to_string()),
+            };
+        let _ = self.db.projects().touch_last_opened(id);
+        let mut events = self.state_events();
+        events.push(AppEvent::ProjectCommandOutput {
+            project_id: project.id,
+            command: command.to_string(),
+            exit_code: output.exit_code,
+            success: output.success,
+            stdout: output.stdout,
+            stderr: output.stderr,
+        });
+        events
+    }
+
+    fn write_project_config_impl(&self, id: &str) -> Vec<AppEvent> {
+        let project = match self.db.projects().find_by_id(id) {
+            Ok(Some(project)) => project,
+            Ok(None) => return error_event(format!("Project '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load project: {error}")),
+        };
+        let pins = match self.db.projects().list_runtime_pins(id) {
+            Ok(pins) => pins,
+            Err(error) => return error_event(format!("Failed to load pinned runtimes: {error}")),
+        };
+        let mut runtimes = std::collections::BTreeMap::new();
+        for pin in pins {
+            if let Ok(Some(rt)) = self.db.runtimes().find_by_id(&pin.runtime_installation_id) {
+                runtimes.insert(pin.runtime_type.as_str().to_string(), rt.version);
+            }
+        }
+        let links = match self.db.projects().list_service_links(id) {
+            Ok(links) => links,
+            Err(error) => return error_event(format!("Failed to load linked services: {error}")),
+        };
+        let mut services = Vec::new();
+        for link in links {
+            if let Ok(Some(svc)) = self.db.services().find_by_id(&link.service_instance_id) {
+                let svc_type = svc.service_type.as_str().to_string();
+                if !services.contains(&svc_type) {
+                    services.push(svc_type);
+                }
+            }
+        }
+        let config = project_mgr::ProjectConfig { runtimes, services };
+        match project_mgr::save_project_config(Path::new(&project.path), &config) {
+            Ok(path) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: format!("Saved portable config to {}", path.display()),
+                });
+                events
+            }
+            Err(error) => error_event(error.to_string()),
         }
     }
 }

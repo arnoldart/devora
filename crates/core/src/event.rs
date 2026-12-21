@@ -98,6 +98,36 @@ pub struct RuntimeManagedOptionView {
     pub note: String,
 }
 
+/// Runtime pinned to a project, resolved against `runtime_installations`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRuntimeView {
+    pub runtime_type: RuntimeType,
+    pub runtime_installation_id: String,
+    pub label: String,
+    pub version: String,
+}
+
+/// Service linked to a project, resolved against `service_instances`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectServiceView {
+    pub service_instance_id: String,
+    pub name: String,
+    pub service_type: ServiceType,
+    pub status: ServiceStatus,
+}
+
+/// Registered project row rendered on Projects and Dashboard views.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectView {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub last_opened_at: String,
+    pub has_devora_config: bool,
+    pub pinned_runtimes: Vec<ProjectRuntimeView>,
+    pub linked_services: Vec<ProjectServiceView>,
+}
+
 /// Immutable snapshot of the state the UI needs to render.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppState {
@@ -111,6 +141,7 @@ pub struct AppState {
     pub service_total: usize,
     pub service_running: usize,
     pub database_ready: bool,
+    pub external_editor: String,
     pub services: Vec<ServiceView>,
     pub detected_services: Vec<DetectedServiceView>,
     pub managed_options: Vec<ManagedOptionView>,
@@ -118,6 +149,7 @@ pub struct AppState {
     pub runtimes: Vec<RuntimeView>,
     pub detected_runtimes: Vec<DetectedRuntimeView>,
     pub runtime_managed_options: Vec<RuntimeManagedOptionView>,
+    pub projects: Vec<ProjectView>,
 }
 
 /// Events emitted by the core back to the UI.
@@ -147,5 +179,13 @@ pub enum AppEvent {
         available: bool,
         owner: String,
         message: String,
+    },
+    ProjectCommandOutput {
+        project_id: String,
+        command: String,
+        exit_code: Option<i32>,
+        success: bool,
+        stdout: String,
+        stderr: String,
     },
 }

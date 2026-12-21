@@ -1,6 +1,7 @@
 use devora_domain::{
-    AppSetting, InstallSource, ProcessRecord, ProcessStatus, RuntimeInstallation, RuntimeType,
-    ServiceInstance, ServicePort, ServiceStatus, ServiceType, ValidationStatus,
+    AppSetting, InstallSource, ProcessRecord, ProcessStatus, Project, ProjectRuntimePin,
+    ProjectServiceLink, RuntimeInstallation, RuntimeType, ServiceInstance, ServicePort,
+    ServiceStatus, ServiceType, ValidationStatus,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -580,5 +581,233 @@ impl<'a> RuntimeRepository<'a> {
             .conn
             .execute("DELETE FROM runtime_installations WHERE id = ?1", [id])?;
         Ok(deleted > 0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Projects
+// ---------------------------------------------------------------------------
+
+pub struct ProjectRepository<'a> {
+    conn: &'a Connection,
+}
+
+const PROJECT_COLUMNS: &str = "id, name, path, last_opened_at, created_at, updated_at";
+
+fn project_from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        path: row.get(2)?,
+        last_opened_at: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
+    })
+}
+
+impl<'a> ProjectRepository<'a> {
+    pub(crate) fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn upsert(&self, project: &Project) -> Result<(), DatabaseError> {
+        self.conn.execute(
+            "INSERT INTO projects (
+                 id, name, path, last_opened_at, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 path = excluded.path,
+                 last_opened_at = excluded.last_opened_at,
+                 updated_at = excluded.updated_at",
+            params![
+                project.id,
+                project.name,
+                project.path,
+                project.last_opened_at,
+                project.created_at,
+                project.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list(&self) -> Result<Vec<Project>, DatabaseError> {
+        let sql = format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects
+             ORDER BY COALESCE(last_opened_at, updated_at) DESC, name ASC"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], project_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn list_recent(&self, limit: usize) -> Result<Vec<Project>, DatabaseError> {
+        let sql = format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects
+             ORDER BY COALESCE(last_opened_at, updated_at) DESC, name ASC
+             LIMIT ?1"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([limit as i64], project_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn find_by_id(&self, id: &str) -> Result<Option<Project>, DatabaseError> {
+        let sql = format!("SELECT {PROJECT_COLUMNS} FROM projects WHERE id = ?1");
+        Ok(self
+            .conn
+            .query_row(&sql, [id], project_from_row)
+            .optional()?)
+    }
+
+    pub fn find_by_path(&self, path: &str) -> Result<Option<Project>, DatabaseError> {
+        let sql = format!("SELECT {PROJECT_COLUMNS} FROM projects WHERE path = ?1");
+        Ok(self
+            .conn
+            .query_row(&sql, [path], project_from_row)
+            .optional()?)
+    }
+
+    pub fn rename(&self, id: &str, name: &str) -> Result<bool, DatabaseError> {
+        let updated = self.conn.execute(
+            "UPDATE projects SET name = ?1, updated_at = ?2 WHERE id = ?3",
+            params![name, now_rfc3339(), id],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn touch_last_opened(&self, id: &str) -> Result<bool, DatabaseError> {
+        let now = now_rfc3339();
+        let updated = self.conn.execute(
+            "UPDATE projects SET last_opened_at = ?1, updated_at = ?1 WHERE id = ?2",
+            params![now, id],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn delete(&self, id: &str) -> Result<bool, DatabaseError> {
+        let deleted = self
+            .conn
+            .execute("DELETE FROM projects WHERE id = ?1", [id])?;
+        Ok(deleted > 0)
+    }
+
+    pub fn pin_runtime(
+        &self,
+        project_id: &str,
+        runtime_type: RuntimeType,
+        runtime_installation_id: &str,
+    ) -> Result<(), DatabaseError> {
+        self.conn.execute(
+            "INSERT INTO project_runtimes (project_id, runtime_type, runtime_installation_id)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(project_id, runtime_type) DO UPDATE SET
+                 runtime_installation_id = excluded.runtime_installation_id",
+            params![project_id, runtime_type.as_str(), runtime_installation_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn unpin_runtime(
+        &self,
+        project_id: &str,
+        runtime_type: RuntimeType,
+    ) -> Result<bool, DatabaseError> {
+        let deleted = self.conn.execute(
+            "DELETE FROM project_runtimes WHERE project_id = ?1 AND runtime_type = ?2",
+            params![project_id, runtime_type.as_str()],
+        )?;
+        Ok(deleted > 0)
+    }
+
+    pub fn list_runtime_pins(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<ProjectRuntimePin>, DatabaseError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT project_id, runtime_type, runtime_installation_id
+             FROM project_runtimes
+             WHERE project_id = ?1
+             ORDER BY runtime_type",
+        )?;
+        let rows = stmt.query_map([project_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let raw = rows.collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter()
+            .map(|(project_id, runtime_type, runtime_installation_id)| {
+                let runtime_type = parse_column("runtime_type", runtime_type, RuntimeType::parse)?;
+                Ok(ProjectRuntimePin {
+                    project_id,
+                    runtime_type,
+                    runtime_installation_id,
+                })
+            })
+            .collect()
+    }
+
+    pub fn find_projects_using_runtime(
+        &self,
+        runtime_installation_id: &str,
+    ) -> Result<Vec<Project>, DatabaseError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.name, p.path, p.last_opened_at, p.created_at, p.updated_at
+             FROM projects p
+             INNER JOIN project_runtimes pr ON pr.project_id = p.id
+             WHERE pr.runtime_installation_id = ?1
+             ORDER BY p.name ASC",
+        )?;
+        let rows = stmt.query_map([runtime_installation_id], project_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn link_service(
+        &self,
+        project_id: &str,
+        service_instance_id: &str,
+    ) -> Result<(), DatabaseError> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO project_services (project_id, service_instance_id)
+             VALUES (?1, ?2)",
+            params![project_id, service_instance_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn unlink_service(
+        &self,
+        project_id: &str,
+        service_instance_id: &str,
+    ) -> Result<bool, DatabaseError> {
+        let deleted = self.conn.execute(
+            "DELETE FROM project_services
+             WHERE project_id = ?1 AND service_instance_id = ?2",
+            params![project_id, service_instance_id],
+        )?;
+        Ok(deleted > 0)
+    }
+
+    pub fn list_service_links(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<ProjectServiceLink>, DatabaseError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT project_id, service_instance_id
+             FROM project_services
+             WHERE project_id = ?1
+             ORDER BY service_instance_id",
+        )?;
+        let rows = stmt.query_map([project_id], |row| {
+            Ok(ProjectServiceLink {
+                project_id: row.get(0)?,
+                service_instance_id: row.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 }

@@ -6,8 +6,8 @@ use devora_core::{AppCommand, AppCore, AppEvent, AppState, RuntimeView, ServiceV
 use devora_domain::{RuntimeType, ServiceStatus, ServiceType, ValidationStatus};
 use devora_platform::paths::AppDirectories;
 use devora_ui::{
-    DetectedRow, DetectedRuntimeRow, MainWindow, ManagedOption, PortRow, RuntimeManagedOption,
-    RuntimeRow, ServiceRow, SLINT_VERSION,
+    DetectedRow, DetectedRuntimeRow, MainWindow, ManagedOption, PortRow, ProjectRow,
+    RuntimeManagedOption, RuntimeRow, ServiceRow, SLINT_VERSION,
 };
 use slint::ComponentHandle;
 use tokio::sync::mpsc;
@@ -277,6 +277,114 @@ fn register_callbacks(ui: &MainWindow, command_tx: &mpsc::UnboundedSender<AppCom
             });
         });
     }
+    {
+        let send = send.clone();
+        ui.on_register_project(move |name, path| {
+            let name = name.trim().to_string();
+            send(AppCommand::RegisterProject {
+                name: (!name.is_empty()).then_some(name),
+                path: path.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_rename_project(move |id, name| {
+            send(AppCommand::RenameProject {
+                id: id.to_string(),
+                name: name.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_remove_project(move |id| {
+            send(AppCommand::RemoveProject { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_open_project_folder(move |id| {
+            send(AppCommand::OpenProjectFolder { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_open_project_editor(move |id| {
+            send(AppCommand::OpenProjectEditor { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_open_project_terminal(move |id| {
+            send(AppCommand::OpenProjectTerminal { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_run_project_command(move |id, command| {
+            send(AppCommand::RunProjectCommand {
+                id: id.to_string(),
+                command: command.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_write_project_config(move |id| {
+            send(AppCommand::WriteProjectConfig { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_pin_project_runtime(move |project_id, runtime_type, runtime_installation_id| {
+            if let Some(runtime_type) = RuntimeType::parse(&runtime_type) {
+                send(AppCommand::PinProjectRuntime {
+                    project_id: project_id.to_string(),
+                    runtime_type,
+                    runtime_installation_id: runtime_installation_id.to_string(),
+                });
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_unpin_project_runtime(move |project_id, runtime_type| {
+            if let Some(runtime_type) = RuntimeType::parse(&runtime_type) {
+                send(AppCommand::UnpinProjectRuntime {
+                    project_id: project_id.to_string(),
+                    runtime_type,
+                });
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_link_project_service(move |project_id, service_instance_id| {
+            send(AppCommand::LinkProjectService {
+                project_id: project_id.to_string(),
+                service_instance_id: service_instance_id.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_unlink_project_service(move |project_id, service_instance_id| {
+            send(AppCommand::UnlinkProjectService {
+                project_id: project_id.to_string(),
+                service_instance_id: service_instance_id.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_update_external_editor(move |editor| {
+            send(AppCommand::UpdateSetting {
+                key: "external_editor".to_string(),
+                value: editor.to_string(),
+            });
+        });
+    }
 }
 
 fn is_valid_port(port: i32) -> bool {
@@ -363,6 +471,29 @@ fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
                     ui.set_install_label(operation.into());
                     ui.set_install_progress(fraction);
                     ui.set_install_detail(detail.into());
+                }
+            });
+        }
+        AppEvent::ProjectCommandOutput {
+            project_id,
+            command,
+            exit_code,
+            success,
+            stdout,
+            stderr,
+        } => {
+            let code_label = exit_code
+                .map(|code| format!("exit {code}"))
+                .unwrap_or_else(|| "no exit code".to_string());
+            let title = format!("{command} ({code_label})");
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_project_cmd_id(project_id.into());
+                    ui.set_project_cmd_title(title.into());
+                    ui.set_project_cmd_success(success);
+                    ui.set_project_cmd_stdout(stdout.into());
+                    ui.set_project_cmd_stderr(stderr.into());
                 }
             });
         }
@@ -517,6 +648,36 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
         })
         .collect();
     ui.set_runtime_managed(slint::ModelRc::new(slint::VecModel::from(runtime_managed)));
+    ui.set_external_editor(state.external_editor.as_str().into());
+
+    let projects: Vec<ProjectRow> = state
+        .projects
+        .iter()
+        .map(|project| {
+            let pinned_runtimes_summary = project
+                .pinned_runtimes
+                .iter()
+                .map(|pin| pin.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let linked_services_summary = project
+                .linked_services
+                .iter()
+                .map(|svc| svc.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            ProjectRow {
+                id: project.id.as_str().into(),
+                name: project.name.as_str().into(),
+                path: project.path.as_str().into(),
+                last_opened_at: project.last_opened_at.as_str().into(),
+                has_devora_config: project.has_devora_config,
+                pinned_runtimes_summary: pinned_runtimes_summary.into(),
+                linked_services_summary: linked_services_summary.into(),
+            }
+        })
+        .collect();
+    ui.set_projects(slint::ModelRc::new(slint::VecModel::from(projects)));
 }
 
 fn runtime_row(runtime: &RuntimeView) -> RuntimeRow {

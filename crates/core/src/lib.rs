@@ -11,5 +11,6 @@ pub use command::AppCommand;
 pub use error::CoreError;
 pub use event::{
     AppEvent, AppState, DetectedRuntimeView, DetectedServiceView, ManagedOptionView, PortRowView,
-    RuntimeManagedOptionView, RuntimeView, ServiceView,
+    ProjectRuntimeView, ProjectServiceView, ProjectView, RuntimeManagedOptionView, RuntimeView,
+    ServiceView,
 };

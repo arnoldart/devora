@@ -1,47 +1,526 @@
 import { Theme } from "../theme.slint";
+import { CopyablePathRow, DangerButton, IconButton } from "../components/controls.slint";
+import { InlineStatusBadge } from "../components/status_badge.slint";
+import { ProjectRow, RuntimeRow, ServiceRow } from "../models.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 
 export component ProjectsView {
+    in property <[ProjectRow]> projects;
+    in property <[RuntimeRow]> runtimes;
+    in property <[ServiceRow]> services;
+    in property <string> cmd-project-id: "";
+    in property <string> cmd-output-title: "";
+    in property <string> cmd-stdout: "";
+    in property <string> cmd-stderr: "";
+    in property <bool> cmd-success: true;
+
+    callback register-project(string, string);
+    callback rename-project(string, string);
+    callback remove-project(string);
+    callback open-folder(string);
+    callback open-editor(string);
+    callback open-terminal(string);
+    callback run-command(string, string);
+    callback write-config(string);
+    callback pin-runtime(string, string, string);
+    callback unpin-runtime(string, string);
+    callback link-service(string, string);
+    callback unlink-service(string, string);
+    callback copy-text(string, string);
+
+    private property <bool> show-add-form: false;
+    private property <string> new-name: "";
+    private property <string> new-path: "";
+    private property <string> expanded-id: "";
+    private property <string> rename-input: "";
+    private property <string> command-input: "";
+
     VerticalLayout {
         width: 100%;
         height: 100%;
-        alignment: start;
+        alignment: root.projects.length == 0 && !root.show-add-form ? start : stretch;
         padding: Theme.page-padding;
         spacing: Theme.spacing;
 
-        Text {
-            text: "Projects";
-            font-size: Theme.font-page;
-            font-weight: 700;
-            color: Theme.text;
-        }
-        Text {
-            text: "Register projects and pin runtime versions and services per project.";
-            font-size: Theme.font-sm;
-            color: Theme.text-muted;
-            wrap: word-wrap;
+        // Header
+        HorizontalLayout {
+            spacing: 12px;
+            cross-axis-alignment: center;
+
+            Text {
+                text: "Projects";
+                font-size: Theme.font-page;
+                font-weight: 700;
+                color: Theme.text;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Button {
+                text: root.show-add-form ? "Close Form" : "+ Add Project";
+                primary: !root.show-add-form;
+                clicked => { root.show-add-form = !root.show-add-form; }
+            }
         }
 
-        Rectangle {
+        // Inline add project form
+        if root.show-add-form : Rectangle {
             background: Theme.surface;
             border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border;
 
             VerticalLayout {
-                padding: 20px;
-                spacing: 12px;
+                padding: 16px;
+                spacing: 10px;
 
                 Text {
-                    text: "Project workflow arrives in Tahap 3";
+                    text: "Register a local project";
                     font-size: Theme.font-base;
                     font-weight: 600;
                     color: Theme.text;
                 }
+                HorizontalLayout {
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Name (optional)";
+                        width: 110px;
+                        font-size: Theme.font-sm;
+                        color: Theme.text;
+                    }
+                    LineEdit {
+                        text <=> root.new-name;
+                        placeholder-text: "Defaults to folder name";
+                        accessible-label: "Project display name";
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Project path";
+                        width: 110px;
+                        font-size: Theme.font-sm;
+                        color: Theme.text;
+                    }
+                    LineEdit {
+                        text <=> root.new-path;
+                        placeholder-text: "/Users/you/projects/my-app";
+                        accessible-label: "Project directory path";
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    Button {
+                        text: "Cancel";
+                        clicked => {
+                            root.show-add-form = false;
+                            root.new-name = "";
+                            root.new-path = "";
+                        }
+                    }
+                    Button {
+                        text: "Register Project";
+                        primary: true;
+                        clicked => {
+                            root.register-project(root.new-name, root.new-path);
+                            root.new-name = "";
+                            root.new-path = "";
+                            root.show-add-form = false;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Empty state
+        if root.projects.length == 0 : Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: 24px;
+                spacing: 10px;
+
                 Text {
-                    text: "Project registration, runtime pinning, external editor and terminal shortcuts, and isolated project commands will live here.";
+                    text: "No projects registered yet";
+                    font-size: Theme.font-lg;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Register a local folder to pin PHP or Node.js versions, link services, open your editor or terminal, and run isolated project commands without modifying your global PATH.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
+                }
+            }
+        }
+
+        // Projects list card
+        if root.projects.length > 0 : Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            VerticalLayout {
+                // Header row
+                Rectangle {
+                    height: 40px;
+                    background: Theme.surface-muted;
+
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "Project";
+                            width: 160px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            text: "Path";
+                            horizontal-stretch: 1;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            text: "Runtimes";
+                            width: 150px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            text: "Action";
+                            width: 44px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                sv := ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        width: sv.visible-width;
+                        alignment: start;
+
+                        for project in root.projects : VerticalLayout {
+                            Rectangle {
+                                min-height: 52px;
+                                background: root.expanded-id == project.id ? Theme.surface-muted.with-alpha(0.5) : Theme.surface;
+
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 8px;
+                                    padding-bottom: 8px;
+                                    spacing: 12px;
+                                    cross-axis-alignment: center;
+
+                                    VerticalLayout {
+                                        width: 160px;
+                                        spacing: 2px;
+
+                                        Text {
+                                            text: project.name;
+                                            font-size: Theme.font-base;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                            overflow: elide;
+                                        }
+                                        if project.has-devora-config : Text {
+                                            text: ".devora/config.toml";
+                                            font-size: Theme.font-xs;
+                                            color: Theme.accent;
+                                            font-family: "monospace";
+                                        }
+                                    }
+
+                                    Text {
+                                        text: project.path;
+                                        horizontal-stretch: 1;
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: project.pinned-runtimes-summary == "" ? "Default" : project.pinned-runtimes-summary;
+                                        width: 150px;
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+
+                                    HorizontalLayout {
+                                        width: 44px;
+                                        alignment: center;
+                                        cross-axis-alignment: center;
+
+                                        IconButton {
+                                            icon: @image-url("../../../../assets/icons/more.svg");
+                                            label: (root.expanded-id == project.id ? "Hide details for " : "Open details for ") + project.name;
+                                            active: root.expanded-id == project.id;
+                                            clicked => {
+                                                if root.expanded-id == project.id {
+                                                    root.expanded-id = "";
+                                                } else {
+                                                    root.expanded-id = project.id;
+                                                    root.rename-input = project.name;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Expandable detail drawer
+                            if root.expanded-id == project.id : Rectangle {
+                                background: Theme.surface-muted;
+
+                                VerticalLayout {
+                                    padding: 16px;
+                                    spacing: 12px;
+
+                                    // Shortcuts bar
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+
+                                        Button {
+                                            text: "Open Folder";
+                                            clicked => { root.open-folder(project.id); }
+                                        }
+                                        Button {
+                                            text: "Open Editor";
+                                            clicked => { root.open-editor(project.id); }
+                                        }
+                                        Button {
+                                            text: "Open Terminal";
+                                            clicked => { root.open-terminal(project.id); }
+                                        }
+                                        Button {
+                                            text: "Save .devora/config.toml";
+                                            clicked => { root.write-config(project.id); }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: transparent;
+                                        }
+
+                                        DangerButton {
+                                            text: "Remove";
+                                            clicked => {
+                                                root.remove-project(project.id);
+                                                root.expanded-id = "";
+                                            }
+                                        }
+                                    }
+
+                                    CopyablePathRow {
+                                        label: "Path";
+                                        value: project.path;
+                                        copy(label, text) => { root.copy-text(label, text); }
+                                    }
+
+                                    // Rename inline
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+
+                                        Text {
+                                            text: "Display name";
+                                            width: 100px;
+                                            font-size: Theme.font-xs;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                        }
+                                        LineEdit {
+                                            text <=> root.rename-input;
+                                            accessible-label: "Project display name";
+                                            horizontal-stretch: 1;
+                                        }
+                                        Button {
+                                            text: "Rename";
+                                            clicked => { root.rename-project(project.id, root.rename-input); }
+                                        }
+                                    }
+
+                                    // Runtime pinning
+                                    VerticalLayout {
+                                        spacing: 6px;
+
+                                        Text {
+                                            text: "Pin runtime version";
+                                            font-size: Theme.font-xs;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                        }
+                                        if root.runtimes.length == 0 : Text {
+                                            text: "No runtimes registered yet. Register PHP or Node.js from the Runtimes page.";
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                        }
+                                        for rt in root.runtimes : HorizontalLayout {
+                                            spacing: 8px;
+                                            cross-axis-alignment: center;
+
+                                            Text {
+                                                text: rt.name + " (" + rt.source + ")";
+                                                font-size: Theme.font-xs;
+                                                color: Theme.text;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Button {
+                                                text: "Pin";
+                                                clicked => { root.pin-runtime(project.id, rt.runtime-type, rt.id); }
+                                            }
+                                            Button {
+                                                text: "Unpin " + rt.runtime-type;
+                                                clicked => { root.unpin-runtime(project.id, rt.runtime-type); }
+                                            }
+                                        }
+                                    }
+
+                                    // Service linking
+                                    VerticalLayout {
+                                        spacing: 6px;
+
+                                        Text {
+                                            text: "Linked services: " + (project.linked-services-summary == "" ? "none" : project.linked-services-summary);
+                                            font-size: Theme.font-xs;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                        }
+                                        for svc in root.services : HorizontalLayout {
+                                            spacing: 8px;
+                                            cross-axis-alignment: center;
+
+                                            Text {
+                                                text: svc.name + " (" + svc.service-type + ")";
+                                                font-size: Theme.font-xs;
+                                                color: Theme.text;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Button {
+                                                text: "Link";
+                                                clicked => { root.link-service(project.id, svc.id); }
+                                            }
+                                            Button {
+                                                text: "Unlink";
+                                                clicked => { root.unlink-service(project.id, svc.id); }
+                                            }
+                                        }
+                                    }
+
+                                    // Isolated command runner
+                                    VerticalLayout {
+                                        spacing: 6px;
+
+                                        Text {
+                                            text: "Run command (isolated project runtime PATH)";
+                                            font-size: Theme.font-xs;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            cross-axis-alignment: center;
+
+                                            LineEdit {
+                                                text <=> root.command-input;
+                                                placeholder-text: "e.g. node --version or php -v";
+                                                accessible-label: "Project command";
+                                                horizontal-stretch: 1;
+                                            }
+                                            Button {
+                                                text: "Run";
+                                                primary: true;
+                                                clicked => { root.run-command(project.id, root.command-input); }
+                                            }
+                                        }
+                                        if root.cmd-project-id == project.id && root.cmd-output-title != "" : Rectangle {
+                                            background: Theme.surface;
+                                            border-radius: Theme.radius-sm;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 6px;
+
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    cross-axis-alignment: center;
+
+                                                    InlineStatusBadge {
+                                                        label: root.cmd-success ? "Success" : "Failed";
+                                                        tone: root.cmd-success ? "success" : "danger";
+                                                    }
+                                                    Text {
+                                                        text: root.cmd-output-title;
+                                                        font-size: Theme.font-xs;
+                                                        font-family: "monospace";
+                                                        color: Theme.text;
+                                                        horizontal-stretch: 1;
+                                                        wrap: word-wrap;
+                                                    }
+                                                }
+                                                if root.cmd-stdout != "" : Text {
+                                                    text: root.cmd-stdout;
+                                                    font-size: Theme.font-xs;
+                                                    font-family: "monospace";
+                                                    color: Theme.text;
+                                                    wrap: word-wrap;
+                                                }
+                                                if root.cmd-stderr != "" : Text {
+                                                    text: root.cmd-stderr;
+                                                    font-size: Theme.font-xs;
+                                                    font-family: "monospace";
+                                                    color: Theme.danger;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.border;
+                            }
+                        }
+                    }
                 }
             }
         }

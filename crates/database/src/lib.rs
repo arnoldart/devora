@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 pub use error::DatabaseError;
 pub use repositories::{
-    ProcessRepository, RuntimeRepository, ServiceRepository, SettingsRepository,
+    ProcessRepository, ProjectRepository, RuntimeRepository, ServiceRepository, SettingsRepository,
 };
 
 pub struct Database {
@@ -68,5 +68,9 @@ impl Database {
 
     pub fn runtimes(&self) -> RuntimeRepository<'_> {
         RuntimeRepository::new(&self.conn)
+    }
+
+    pub fn projects(&self) -> ProjectRepository<'_> {
+        ProjectRepository::new(&self.conn)
     }
 }

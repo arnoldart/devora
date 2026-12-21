@@ -71,7 +71,7 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
     }
 
     // Re-open: migrations must not run again or fail.
@@ -82,7 +82,7 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(applied, 2);
+    assert_eq!(applied, 3);
 
     for table in [
         "schema_migrations",

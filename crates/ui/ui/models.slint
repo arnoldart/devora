@@ -92,3 +92,13 @@ export struct RuntimeManagedOption {
     available: bool,
     note: string,
 }
+
+export struct ProjectRow {
+    id: string,
+    name: string,
+    path: string,
+    last-opened-at: string,
+    has-devora-config: bool,
+    pinned-runtimes-summary: string,
+    linked-services-summary: string,
+}

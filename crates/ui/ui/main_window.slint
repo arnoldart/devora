@@ -19,6 +19,7 @@ import {
     DetectedRuntimeRow,
     ManagedOption,
     PortRow,
+    ProjectRow,
     RuntimeManagedOption,
     RuntimeRow,
     ServiceRow,
@@ -94,6 +95,15 @@ export component MainWindow inherits Window {
     in property <[RuntimeRow]> runtimes;
     in property <[DetectedRuntimeRow]> detected-runtimes;
     in property <[RuntimeManagedOption]> runtime-managed;
+
+    // Tahap 3 state
+    in property <[ProjectRow]> projects;
+    in-out property <string> external-editor: "code";
+    in-out property <string> project-cmd-id: "";
+    in-out property <string> project-cmd-title: "";
+    in-out property <string> project-cmd-stdout: "";
+    in-out property <string> project-cmd-stderr: "";
+    in-out property <bool> project-cmd-success: true;
 
     in property <bool> installing: false;
     in property <string> install-label: "";
@@ -171,6 +181,21 @@ export component MainWindow inherits Window {
     callback set-default-runtime(string);
     callback remove-runtime(string);
 
+    // Tahap 3 callbacks
+    callback register-project(string, string);
+    callback rename-project(string, string);
+    callback remove-project(string);
+    callback open-project-folder(string);
+    callback open-project-editor(string);
+    callback open-project-terminal(string);
+    callback run-project-command(string, string);
+    callback write-project-config(string);
+    callback pin-project-runtime(string, string, string);
+    callback unpin-project-runtime(string, string);
+    callback link-project-service(string, string);
+    callback unlink-project-service(string, string);
+    callback update-external-editor(string);
+
     FocusScope {
         width: 100%;
         height: 100%;
@@ -216,12 +241,14 @@ export component MainWindow inherits Window {
                         services-failed: root.services-failed;
                         services-conflicts: root.services-conflicts;
                         services: root.services;
+                        projects: root.projects;
                         start-service(id) => { root.start-service(id); }
                         stop-service(id) => { root.stop-service(id); }
                         restart-service(id) => { root.restart-service(id); }
                         open-web-ui(id) => { root.open-web-ui(id); }
                         open-services() => { root.current-page = 1; }
                         open-ports() => { root.current-page = 4; }
+                        open-projects() => { root.current-page = 3; }
                     }
                     if root.current-page == 1 : ServicesView {
                         x: 0px;
@@ -313,6 +340,27 @@ export component MainWindow inherits Window {
                         y: 0px;
                         width: 100%;
                         height: 100%;
+                        projects: root.projects;
+                        runtimes: root.runtimes;
+                        services: root.services;
+                        cmd-project-id: root.project-cmd-id;
+                        cmd-output-title: root.project-cmd-title;
+                        cmd-stdout: root.project-cmd-stdout;
+                        cmd-stderr: root.project-cmd-stderr;
+                        cmd-success: root.project-cmd-success;
+                        register-project(name, path) => { root.register-project(name, path); }
+                        rename-project(id, name) => { root.rename-project(id, name); }
+                        remove-project(id) => { root.remove-project(id); }
+                        open-folder(id) => { root.open-project-folder(id); }
+                        open-editor(id) => { root.open-project-editor(id); }
+                        open-terminal(id) => { root.open-project-terminal(id); }
+                        run-command(id, cmd) => { root.run-project-command(id, cmd); }
+                        write-config(id) => { root.write-project-config(id); }
+                        pin-runtime(pid, rtype, rid) => { root.pin-project-runtime(pid, rtype, rid); }
+                        unpin-runtime(pid, rtype) => { root.unpin-project-runtime(pid, rtype); }
+                        link-service(pid, sid) => { root.link-project-service(pid, sid); }
+                        unlink-service(pid, sid) => { root.unlink-project-service(pid, sid); }
+                        copy-text(label, text) => { root.copy-text(label, text); }
                     }
                     if root.current-page == 4 : PortsView {
                         x: 0px;
@@ -336,9 +384,11 @@ export component MainWindow inherits Window {
                         config-dir: root.config-dir;
                         app-version: root.app-version;
                         slint-version: root.slint-version;
+                        external-editor: root.external-editor;
                         open-logs-folder => { root.open-logs-folder(); }
                         open-data-folder => { root.open-data-folder(); }
                         copy-text(label, text) => { root.copy-text(label, text); }
+                        update-external-editor(editor) => { root.update-external-editor(editor); }
                     }
                 }
 

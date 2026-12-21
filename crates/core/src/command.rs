@@ -89,6 +89,52 @@ pub enum AppCommand {
         confirmed: bool,
     },
     RefreshRuntimes,
+
+    // Tahap 3: projects
+    RegisterProject {
+        name: Option<String>,
+        path: String,
+    },
+    RenameProject {
+        id: String,
+        name: String,
+    },
+    RemoveProject {
+        id: String,
+    },
+    PinProjectRuntime {
+        project_id: String,
+        runtime_type: RuntimeType,
+        runtime_installation_id: String,
+    },
+    UnpinProjectRuntime {
+        project_id: String,
+        runtime_type: RuntimeType,
+    },
+    LinkProjectService {
+        project_id: String,
+        service_instance_id: String,
+    },
+    UnlinkProjectService {
+        project_id: String,
+        service_instance_id: String,
+    },
+    OpenProjectFolder {
+        id: String,
+    },
+    OpenProjectEditor {
+        id: String,
+    },
+    OpenProjectTerminal {
+        id: String,
+    },
+    RunProjectCommand {
+        id: String,
+        command: String,
+    },
+    WriteProjectConfig {
+        id: String,
+    },
 }
 
 impl AppCommand {
@@ -122,6 +168,18 @@ impl AppCommand {
             Self::SetDefaultRuntime { .. } => "set_default_runtime",
             Self::RemoveRuntime { .. } => "remove_runtime",
             Self::RefreshRuntimes => "refresh_runtimes",
+            Self::RegisterProject { .. } => "register_project",
+            Self::RenameProject { .. } => "rename_project",
+            Self::RemoveProject { .. } => "remove_project",
+            Self::PinProjectRuntime { .. } => "pin_project_runtime",
+            Self::UnpinProjectRuntime { .. } => "unpin_project_runtime",
+            Self::LinkProjectService { .. } => "link_project_service",
+            Self::UnlinkProjectService { .. } => "unlink_project_service",
+            Self::OpenProjectFolder { .. } => "open_project_folder",
+            Self::OpenProjectEditor { .. } => "open_project_editor",
+            Self::OpenProjectTerminal { .. } => "open_project_terminal",
+            Self::RunProjectCommand { .. } => "run_project_command",
+            Self::WriteProjectConfig { .. } => "write_project_config",
         }
     }
 }
