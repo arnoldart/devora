@@ -1,8 +1,12 @@
 import { Theme } from "../theme.slint";
+import { DangerButton, TabButton } from "controls.slint";
+import { InlineStatusBadge } from "status_badge.slint";
 import { DetectedRow, DetectedRuntimeRow, ManagedOption, RuntimeManagedOption } from "../models.slint";
 import { Button, CheckBox, ScrollView, SpinBox } from "std-widgets.slint";
 
 export component AddServiceDialog {
+    in property <length> available-width: 960px;
+    in property <length> available-height: 640px;
     in property <[DetectedRow]> detected;
     in property <[ManagedOption]> managed;
     in property <bool> downloading: false;
@@ -15,11 +19,12 @@ export component AddServiceDialog {
     callback register(string, string);
     callback install(string, string);
     callback cancel-install();
+    callback copy-text(string, string);
 
     private property <int> tab: 0;
 
-    width: 720px;
-    height: 520px;
+    width: Math.min(720px, root.available-width - 48px);
+    height: Math.min(540px, root.available-height - 48px);
 
     Rectangle {
         background: Theme.surface;
@@ -37,10 +42,11 @@ export component AddServiceDialog {
 
                 Text {
                     text: "Add / Detect Service";
-                    font-size: 18px;
+                    font-size: Theme.font-xl;
                     font-weight: 700;
                     color: Theme.text;
                     horizontal-stretch: 1;
+                    vertical-alignment: center;
                 }
                 Button {
                     text: "Close";
@@ -51,19 +57,25 @@ export component AddServiceDialog {
 
             HorizontalLayout {
                 spacing: 8px;
-                Button {
+                alignment: start;
+                cross-axis-alignment: center;
+                vertical-stretch: 0;
+
+                TabButton {
                     text: "Detect Installed";
+                    active: root.tab == 0;
                     clicked => { root.tab = 0; root.scan(); }
                 }
-                Button {
+                TabButton {
                     text: "Install Managed";
+                    active: root.tab == 1;
                     clicked => { root.tab = 1; }
                 }
             }
 
             if root.downloading : Rectangle {
                 background: Theme.accent-soft;
-                border-radius: 6px;
+                border-radius: Theme.radius-sm;
 
                 VerticalLayout {
                     padding: 12px;
@@ -71,7 +83,7 @@ export component AddServiceDialog {
 
                     Text {
                         text: root.progress-label;
-                        font-size: 13px;
+                        font-size: Theme.font-sm;
                         font-weight: 600;
                         color: Theme.text;
                     }
@@ -95,9 +107,10 @@ export component AddServiceDialog {
 
                         Text {
                             text: root.progress-detail;
-                            font-size: 12px;
+                            font-size: Theme.font-xs;
                             color: Theme.text-muted;
                             horizontal-stretch: 1;
+                            vertical-alignment: center;
                         }
                         Button {
                             text: "Cancel Download";
@@ -110,6 +123,7 @@ export component AddServiceDialog {
             if root.tab == 0 : VerticalLayout {
                 spacing: 8px;
                 horizontal-stretch: 1;
+                vertical-stretch: 1;
 
                 HorizontalLayout {
                     spacing: 8px;
@@ -117,10 +131,11 @@ export component AddServiceDialog {
 
                     Text {
                         text: "Installed services detected on this machine (read-only scan).";
-                        font-size: 12px;
+                        font-size: Theme.font-xs;
                         color: Theme.text-muted;
                         horizontal-stretch: 1;
                         wrap: word-wrap;
+                        vertical-alignment: center;
                     }
                     Button {
                         text: "Scan Again";
@@ -129,22 +144,24 @@ export component AddServiceDialog {
                     }
                 }
 
-                ScrollView {
+                sv-detected := ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {
+                        width: sv-detected.visible-width;
+                        alignment: start;
                         spacing: 8px;
 
                         if root.detected.length == 0 : Text {
                             text: "No Mailpit, PostgreSQL, Nginx, MySQL, or MariaDB installation found in PATH or common locations.";
-                            font-size: 13px;
+                            font-size: Theme.font-sm;
                             color: Theme.text-muted;
                             wrap: word-wrap;
                         }
 
                         for item in root.detected : Rectangle {
                             background: Theme.surface-muted;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-sm;
 
                             HorizontalLayout {
                                 padding: 12px;
@@ -153,26 +170,37 @@ export component AddServiceDialog {
 
                                 VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 2px;
+                                    spacing: 4px;
 
                                     Text {
                                         text: item.name + " · " + item.source-hint;
-                                        font-size: 14px;
+                                        font-size: Theme.font-base;
                                         font-weight: 600;
                                         color: Theme.text;
                                     }
-                                    Text {
-                                        text: item.binary-path;
-                                        font-size: 11px;
-                                        color: Theme.text-muted;
-                                        overflow: elide;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+
+                                        Text {
+                                            text: item.binary-path;
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        Button {
+                                            text: "Copy";
+                                            accessible-label: "Copy binary path for " + item.name;
+                                            min-height: 24px;
+                                            clicked => { root.copy-text("Binary path", item.binary-path); }
+                                        }
                                     }
                                 }
-                                if item.registered : Text {
-                                    text: "Registered";
-                                    font-size: 12px;
-                                    font-weight: 600;
-                                    color: Theme.success;
+                                if item.registered : InlineStatusBadge {
+                                    label: "Registered";
+                                    tone: "success";
                                 }
                                 if !item.registered : Button {
                                     text: "Register";
@@ -188,23 +216,26 @@ export component AddServiceDialog {
             if root.tab == 1 : VerticalLayout {
                 spacing: 8px;
                 horizontal-stretch: 1;
+                vertical-stretch: 1;
 
                 Text {
                     text: "Managed versions are downloaded over HTTPS, verified with SHA-256, and extracted safely into Devora's services directory. Services without an official portable archive for your platform are shown as not available.";
-                    font-size: 12px;
+                    font-size: Theme.font-xs;
                     color: Theme.text-muted;
                     wrap: word-wrap;
                 }
 
-                ScrollView {
+                sv-managed := ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {
+                        width: sv-managed.visible-width;
+                        alignment: start;
                         spacing: 8px;
 
                         for option in root.managed : Rectangle {
                             background: Theme.surface-muted;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-sm;
 
                             VerticalLayout {
                                 padding: 12px;
@@ -220,13 +251,13 @@ export component AddServiceDialog {
 
                                         Text {
                                             text: option.available ? option.name + " " + option.version : option.name;
-                                            font-size: 14px;
+                                            font-size: Theme.font-base;
                                             font-weight: 600;
                                             color: Theme.text;
                                         }
                                         if option.available : Text {
                                             text: "Archive size: " + option.size-label;
-                                            font-size: 11px;
+                                            font-size: Theme.font-xs;
                                             color: Theme.text-muted;
                                         }
                                     }
@@ -237,13 +268,14 @@ export component AddServiceDialog {
                                     }
                                     if !option.available : Text {
                                         text: "Not available";
-                                        font-size: 12px;
+                                        font-size: Theme.font-xs;
                                         color: Theme.text-muted;
+                                        vertical-alignment: center;
                                     }
                                 }
                                 if option.note != "" : Text {
                                     text: option.note;
-                                    font-size: 11px;
+                                    font-size: Theme.font-xs;
                                     color: Theme.text-muted;
                                     wrap: word-wrap;
                                 }
@@ -257,6 +289,8 @@ export component AddServiceDialog {
 }
 
 export component LogViewerPanel {
+    in property <length> available-width: 960px;
+    in property <length> available-height: 640px;
     in property <string> service-name: "";
     in property <string> log-dir: "";
     in property <string> stdout-text: "";
@@ -265,10 +299,11 @@ export component LogViewerPanel {
     callback close();
     callback refresh();
     callback copy();
+    callback copy-text(string, string);
     callback open-folder();
 
-    width: 860px;
-    height: 600px;
+    width: Math.min(860px, root.available-width - 48px);
+    height: Math.min(600px, root.available-height - 48px);
 
     Rectangle {
         background: Theme.surface;
@@ -286,10 +321,12 @@ export component LogViewerPanel {
 
                 Text {
                     text: root.service-name == "" ? "Service Logs" : "Logs — " + root.service-name;
-                    font-size: 18px;
+                    font-size: Theme.font-xl;
                     font-weight: 700;
                     color: Theme.text;
                     horizontal-stretch: 1;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
                 }
                 Button {
                     text: "Refresh";
@@ -309,42 +346,57 @@ export component LogViewerPanel {
                 }
             }
 
-            Text {
-                text: root.log-dir;
-                font-size: 11px;
-                color: Theme.text-muted;
-                overflow: elide;
+            if root.log-dir != "" : HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: root.log-dir;
+                    font-size: Theme.font-xs;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Copy Path";
+                    accessible-label: "Copy log folder path";
+                    min-height: 24px;
+                    clicked => { root.copy-text("Log folder path", root.log-dir); }
+                }
             }
 
-            ScrollView {
+            sv-logs := ScrollView {
                 vertical-stretch: 1;
 
                 VerticalLayout {
+                    width: sv-logs.visible-width;
+                    alignment: start;
                     spacing: 8px;
 
                     Text {
                         text: "STDOUT";
-                        font-size: 11px;
+                        font-size: Theme.font-xs;
                         font-weight: 700;
                         color: Theme.text-muted;
                     }
                     Text {
                         text: root.stdout-text == "" ? "(no stdout output yet)" : root.stdout-text;
                         font-family: "monospace";
-                        font-size: 12px;
+                        font-size: Theme.font-xs;
                         color: Theme.text;
                         wrap: word-wrap;
                     }
                     Text {
                         text: "STDERR";
-                        font-size: 11px;
+                        font-size: Theme.font-xs;
                         font-weight: 700;
                         color: Theme.text-muted;
                     }
                     Text {
                         text: root.stderr-text == "" ? "(no stderr output yet)" : root.stderr-text;
                         font-family: "monospace";
-                        font-size: 12px;
+                        font-size: Theme.font-xs;
                         color: Theme.text;
                         wrap: word-wrap;
                     }
@@ -355,6 +407,8 @@ export component LogViewerPanel {
 }
 
 export component EditPortsDialog {
+    in property <length> available-width: 960px;
+    in property <length> available-height: 640px;
     in property <string> service-name: "";
     in property <string> port1-label: "";
     in property <int> port1: 0;
@@ -368,8 +422,8 @@ export component EditPortsDialog {
     in-out property <int> port1-value: root.port1;
     in-out property <int> port2-value: root.port2;
 
-    width: 460px;
-    height: 300px;
+    width: Math.min(460px, root.available-width - 48px);
+    min-height: 260px;
 
     Rectangle {
         background: Theme.surface;
@@ -383,27 +437,30 @@ export component EditPortsDialog {
 
             Text {
                 text: "Edit Ports — " + root.service-name;
-                font-size: 17px;
+                font-size: Theme.font-lg;
                 font-weight: 700;
                 color: Theme.text;
+                wrap: word-wrap;
             }
             Text {
                 text: "Ports can only be changed while the service is stopped. New ports take effect on the next start.";
-                font-size: 12px;
+                font-size: Theme.font-xs;
                 color: Theme.text-muted;
                 wrap: word-wrap;
             }
 
             HorizontalLayout {
                 spacing: 10px;
+                alignment: start;
                 cross-axis-alignment: center;
 
                 Text {
                     text: root.port1-label;
                     width: 110px;
-                    font-size: 13px;
+                    font-size: Theme.font-sm;
                     font-weight: 600;
                     color: Theme.text;
+                    vertical-alignment: center;
                 }
                 SpinBox {
                     minimum: 1;
@@ -414,14 +471,16 @@ export component EditPortsDialog {
 
             if root.has-port2 : HorizontalLayout {
                 spacing: 10px;
+                alignment: start;
                 cross-axis-alignment: center;
 
                 Text {
                     text: root.port2-label;
                     width: 110px;
-                    font-size: 13px;
+                    font-size: Theme.font-sm;
                     font-weight: 600;
                     color: Theme.text;
+                    vertical-alignment: center;
                 }
                 SpinBox {
                     minimum: 1;
@@ -430,13 +489,9 @@ export component EditPortsDialog {
                 }
             }
 
-            Rectangle {
-                vertical-stretch: 1;
-                background: transparent;
-            }
-
             HorizontalLayout {
                 spacing: 8px;
+                padding-top: 8px;
 
                 Rectangle {
                     horizontal-stretch: 1;
@@ -448,6 +503,7 @@ export component EditPortsDialog {
                 }
                 Button {
                     text: "Save Ports";
+                    primary: true;
                     clicked => { root.save(root.port1-value, root.port2-value); }
                 }
             }
@@ -456,7 +512,10 @@ export component EditPortsDialog {
 }
 
 export component ConfirmRemoveDialog {
+    in property <length> available-width: 960px;
+    in property <length> available-height: 640px;
     in property <string> service-name: "";
+    in property <string> service-type: "";
     in property <string> source: "";
     in property <string> data-dir: "";
     in property <bool> has-data-dir: false;
@@ -466,8 +525,8 @@ export component ConfirmRemoveDialog {
 
     in-out property <bool> delete-data: false;
 
-    width: 540px;
-    height: 320px;
+    width: Math.min(540px, root.available-width - 48px);
+    min-height: 260px;
 
     Rectangle {
         background: Theme.surface;
@@ -481,42 +540,47 @@ export component ConfirmRemoveDialog {
 
             Text {
                 text: "Remove " + root.service-name + "?";
-                font-size: 17px;
+                font-size: Theme.font-lg;
                 font-weight: 700;
                 color: Theme.text;
+                wrap: word-wrap;
             }
             Text {
                 text: root.source == "managed"
                     ? "This removes the Devora service instance and its managed binary folder (if not used by another instance). External binaries are never touched."
                     : "This removes the Devora service instance only. The external binary on your system is never deleted.";
-                font-size: 13px;
+                font-size: Theme.font-sm;
                 color: Theme.text-muted;
                 wrap: word-wrap;
             }
             if root.has-data-dir : CheckBox {
-                text: "Also delete this instance's data directory (pgdata / mailpit.db)";
+                text: root.service-type == "postgresql"
+                    ? "Also delete this instance's data directory (pgdata)"
+                    : (root.service-type == "mailpit"
+                        ? "Also delete this instance's data directory (mailpit.db)"
+                        : (root.service-type == "mysql" || root.service-type == "mariadb"
+                            ? "Also delete this instance's data directory (data/)"
+                            : (root.service-type == "nginx"
+                                ? "Also delete this instance's config, logs, and www directory"
+                                : "Also delete this instance's data directory")));
                 checked <=> root.delete-data;
             }
             if root.has-data-dir : Text {
                 text: root.data-dir;
-                font-size: 11px;
+                font-size: Theme.font-xs;
                 color: Theme.text-muted;
-                overflow: elide;
+                wrap: word-wrap;
             }
             Text {
                 text: "Without the checkbox, the data directory and logs are kept.";
-                font-size: 12px;
+                font-size: Theme.font-xs;
                 color: Theme.text-muted;
                 wrap: word-wrap;
             }
 
-            Rectangle {
-                vertical-stretch: 1;
-                background: transparent;
-            }
-
             HorizontalLayout {
                 spacing: 8px;
+                padding-top: 8px;
 
                 Rectangle {
                     horizontal-stretch: 1;
@@ -526,7 +590,7 @@ export component ConfirmRemoveDialog {
                     text: "Cancel";
                     clicked => { root.cancel(); }
                 }
-                Button {
+                DangerButton {
                     text: "Remove Service";
                     clicked => { root.confirm(root.delete-data); }
                 }
@@ -536,6 +600,8 @@ export component ConfirmRemoveDialog {
 }
 
 export component AddRuntimeDialog {
+    in property <length> available-width: 960px;
+    in property <length> available-height: 640px;
     in property <[DetectedRuntimeRow]> detected;
     in property <[RuntimeManagedOption]> managed;
     in property <bool> downloading: false;
@@ -548,11 +614,12 @@ export component AddRuntimeDialog {
     callback register(string, string);
     callback install(string, string);
     callback cancel-install();
+    callback copy-text(string, string);
 
     private property <int> tab: 0;
 
-    width: 760px;
-    height: 540px;
+    width: Math.min(760px, root.available-width - 48px);
+    height: Math.min(540px, root.available-height - 48px);
 
     Rectangle {
         background: Theme.surface;
@@ -570,10 +637,11 @@ export component AddRuntimeDialog {
 
                 Text {
                     text: "Add / Detect Runtime";
-                    font-size: 18px;
+                    font-size: Theme.font-xl;
                     font-weight: 700;
                     color: Theme.text;
                     horizontal-stretch: 1;
+                    vertical-alignment: center;
                 }
                 Button {
                     text: "Close";
@@ -584,19 +652,25 @@ export component AddRuntimeDialog {
 
             HorizontalLayout {
                 spacing: 8px;
-                Button {
+                alignment: start;
+                cross-axis-alignment: center;
+                vertical-stretch: 0;
+
+                TabButton {
                     text: "Detect Installed";
+                    active: root.tab == 0;
                     clicked => { root.tab = 0; root.scan(); }
                 }
-                Button {
+                TabButton {
                     text: "Install Managed";
+                    active: root.tab == 1;
                     clicked => { root.tab = 1; }
                 }
             }
 
             if root.downloading : Rectangle {
                 background: Theme.accent-soft;
-                border-radius: 6px;
+                border-radius: Theme.radius-sm;
 
                 VerticalLayout {
                     padding: 12px;
@@ -604,7 +678,7 @@ export component AddRuntimeDialog {
 
                     Text {
                         text: root.progress-label;
-                        font-size: 13px;
+                        font-size: Theme.font-sm;
                         font-weight: 600;
                         color: Theme.text;
                     }
@@ -628,9 +702,10 @@ export component AddRuntimeDialog {
 
                         Text {
                             text: root.progress-detail;
-                            font-size: 12px;
+                            font-size: Theme.font-xs;
                             color: Theme.text-muted;
                             horizontal-stretch: 1;
+                            vertical-alignment: center;
                         }
                         Button {
                             text: "Cancel Download";
@@ -643,6 +718,7 @@ export component AddRuntimeDialog {
             if root.tab == 0 : VerticalLayout {
                 spacing: 8px;
                 horizontal-stretch: 1;
+                vertical-stretch: 1;
 
                 HorizontalLayout {
                     spacing: 8px;
@@ -650,10 +726,11 @@ export component AddRuntimeDialog {
 
                     Text {
                         text: "Installed PHP and Node.js runtimes detected on this machine (read-only scan).";
-                        font-size: 12px;
+                        font-size: Theme.font-xs;
                         color: Theme.text-muted;
                         horizontal-stretch: 1;
                         wrap: word-wrap;
+                        vertical-alignment: center;
                     }
                     Button {
                         text: "Scan Again";
@@ -662,22 +739,24 @@ export component AddRuntimeDialog {
                     }
                 }
 
-                ScrollView {
+                sv-rt-detected := ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {
+                        width: sv-rt-detected.visible-width;
+                        alignment: start;
                         spacing: 8px;
 
                         if root.detected.length == 0 : Text {
                             text: "No PHP or Node.js installation found in PATH, version managers, or common locations.";
-                            font-size: 13px;
+                            font-size: Theme.font-sm;
                             color: Theme.text-muted;
                             wrap: word-wrap;
                         }
 
                         for item in root.detected : Rectangle {
                             background: Theme.surface-muted;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-sm;
 
                             HorizontalLayout {
                                 padding: 12px;
@@ -686,32 +765,43 @@ export component AddRuntimeDialog {
 
                                 VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 2px;
+                                    spacing: 4px;
 
                                     Text {
                                         text: item.name + " · " + item.source-hint;
-                                        font-size: 14px;
+                                        font-size: Theme.font-base;
                                         font-weight: 600;
                                         color: Theme.text;
                                     }
-                                    Text {
-                                        text: item.executable-path;
-                                        font-size: 11px;
-                                        color: Theme.text-muted;
-                                        overflow: elide;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+
+                                        Text {
+                                            text: item.executable-path;
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        Button {
+                                            text: "Copy";
+                                            accessible-label: "Copy executable path for " + item.name;
+                                            min-height: 24px;
+                                            clicked => { root.copy-text("Executable path", item.executable-path); }
+                                        }
                                     }
                                     if item.available-binaries != "" : Text {
                                         text: "Binaries: " + item.available-binaries;
-                                        font-size: 11px;
+                                        font-size: Theme.font-xs;
                                         color: Theme.text-muted;
-                                        overflow: elide;
+                                        wrap: word-wrap;
                                     }
                                 }
-                                if item.registered : Text {
-                                    text: "Registered";
-                                    font-size: 12px;
-                                    font-weight: 600;
-                                    color: Theme.success;
+                                if item.registered : InlineStatusBadge {
+                                    label: "Registered";
+                                    tone: "success";
                                 }
                                 if !item.registered : Button {
                                     text: "Register";
@@ -727,23 +817,26 @@ export component AddRuntimeDialog {
             if root.tab == 1 : VerticalLayout {
                 spacing: 8px;
                 horizontal-stretch: 1;
+                vertical-stretch: 1;
 
                 Text {
                     text: "Managed versions are downloaded over HTTPS, verified with SHA-256 (including nodejs.org SHASUMS256.txt), and extracted into Devora's runtimes directory.";
-                    font-size: 12px;
+                    font-size: Theme.font-xs;
                     color: Theme.text-muted;
                     wrap: word-wrap;
                 }
 
-                ScrollView {
+                sv-rt-managed := ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {
+                        width: sv-rt-managed.visible-width;
+                        alignment: start;
                         spacing: 8px;
 
                         for option in root.managed : Rectangle {
                             background: Theme.surface-muted;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-sm;
 
                             VerticalLayout {
                                 padding: 12px;
@@ -759,13 +852,13 @@ export component AddRuntimeDialog {
 
                                         Text {
                                             text: option.available ? option.name + " " + option.version : option.name + (option.version == "" ? "" : " " + option.version);
-                                            font-size: 14px;
+                                            font-size: Theme.font-base;
                                             font-weight: 600;
                                             color: Theme.text;
                                         }
                                         if option.available : Text {
                                             text: "Archive size: " + option.size-label;
-                                            font-size: 11px;
+                                            font-size: Theme.font-xs;
                                             color: Theme.text-muted;
                                         }
                                     }
@@ -776,13 +869,14 @@ export component AddRuntimeDialog {
                                     }
                                     if !option.available : Text {
                                         text: "Not available";
-                                        font-size: 12px;
+                                        font-size: Theme.font-xs;
                                         color: Theme.text-muted;
+                                        vertical-alignment: center;
                                     }
                                 }
                                 if option.note != "" : Text {
                                     text: option.note;
-                                    font-size: 11px;
+                                    font-size: Theme.font-xs;
                                     color: Theme.text-muted;
                                     wrap: word-wrap;
                                 }
@@ -796,6 +890,8 @@ export component AddRuntimeDialog {
 }
 
 export component ConfirmRemoveRuntimeDialog {
+    in property <length> available-width: 960px;
+    in property <length> available-height: 640px;
     in property <string> runtime-name: "";
     in property <string> source: "";
     in property <string> install-dir: "";
@@ -803,8 +899,8 @@ export component ConfirmRemoveRuntimeDialog {
     callback cancel();
     callback confirm();
 
-    width: 540px;
-    height: 300px;
+    width: Math.min(540px, root.available-width - 48px);
+    min-height: 240px;
 
     Rectangle {
         background: Theme.surface;
@@ -818,32 +914,29 @@ export component ConfirmRemoveRuntimeDialog {
 
             Text {
                 text: "Remove " + root.runtime-name + "?";
-                font-size: 17px;
+                font-size: Theme.font-lg;
                 font-weight: 700;
                 color: Theme.text;
+                wrap: word-wrap;
             }
             Text {
                 text: root.source == "managed"
                     ? "This removes the managed runtime files inside Devora's runtimes directory and the registry entry. Runtimes in use by a running service are not removed."
                     : "This unregisters the external runtime from Devora. The binary and files on your system are never deleted.";
-                font-size: 13px;
+                font-size: Theme.font-sm;
                 color: Theme.text-muted;
                 wrap: word-wrap;
             }
             if root.install-dir != "" : Text {
                 text: root.install-dir;
-                font-size: 11px;
+                font-size: Theme.font-xs;
                 color: Theme.text-muted;
-                overflow: elide;
-            }
-
-            Rectangle {
-                vertical-stretch: 1;
-                background: transparent;
+                wrap: word-wrap;
             }
 
             HorizontalLayout {
                 spacing: 8px;
+                padding-top: 8px;
 
                 Rectangle {
                     horizontal-stretch: 1;
@@ -853,7 +946,7 @@ export component ConfirmRemoveRuntimeDialog {
                     text: "Cancel";
                     clicked => { root.cancel(); }
                 }
-                Button {
+                DangerButton {
                     text: "Remove Runtime";
                     clicked => { root.confirm(); }
                 }

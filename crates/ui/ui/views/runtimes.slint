@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { CopyablePathRow, DangerButton } from "../components/controls.slint";
+import { InlineStatusBadge } from "../components/status_badge.slint";
 import { DetectedRuntimeRow, RuntimeManagedOption, RuntimeRow } from "../models.slint";
 import { Button, ScrollView } from "std-widgets.slint";
 
@@ -18,34 +20,38 @@ export component RuntimesView {
     callback cancel-install();
     callback set-default-runtime(string);
     callback request-remove-runtime(string, string, string, string);
+    callback copy-text(string, string);
 
     VerticalLayout {
+        width: 100%;
+        height: 100%;
         padding: Theme.page-padding;
-        spacing: 12px;
+        spacing: Theme.spacing;
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: 12px;
             cross-axis-alignment: center;
 
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 2px;
+                spacing: 4px;
 
                 Text {
                     text: "Runtimes";
-                    font-size: 24px;
+                    font-size: Theme.font-page;
                     font-weight: 700;
                     color: Theme.text;
                 }
                 Text {
                     text: "Detect and manage multiple versions of PHP and Node.js. Setting a default runtime never modifies your system PATH.";
-                    font-size: 13px;
+                    font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
                 }
             }
-            Button {
+            if root.runtimes.length > 0 : Button {
                 text: "Add / Detect Runtime";
+                primary: true;
                 clicked => { root.open-add-dialog(); }
             }
         }
@@ -64,10 +70,11 @@ export component RuntimesView {
 
                     Text {
                         text: root.install-label;
-                        font-size: 13px;
+                        font-size: Theme.font-sm;
                         font-weight: 600;
                         color: Theme.text;
                         horizontal-stretch: 1;
+                        vertical-alignment: center;
                     }
                     Button {
                         text: "Cancel Download";
@@ -90,16 +97,18 @@ export component RuntimesView {
                 }
                 Text {
                     text: root.install-detail;
-                    font-size: 11px;
+                    font-size: Theme.font-xs;
                     color: Theme.text-muted;
                 }
             }
         }
 
-        ScrollView {
+        sv := ScrollView {
             vertical-stretch: 1;
 
             VerticalLayout {
+                width: sv.visible-width;
+                alignment: start;
                 spacing: 10px;
 
                 if root.runtimes.length == 0 : Rectangle {
@@ -114,19 +123,21 @@ export component RuntimesView {
 
                         Text {
                             text: "No runtimes registered yet";
-                            font-size: 16px;
+                            font-size: Theme.font-lg;
                             font-weight: 600;
                             color: Theme.text;
                         }
                         Text {
                             text: "Use \"Add / Detect Runtime\" to register an existing PHP or Node.js installation, or install a managed version of Node.js (and PHP on Windows).";
-                            font-size: 13px;
+                            font-size: Theme.font-sm;
                             color: Theme.text-muted;
                             wrap: word-wrap;
                         }
                         HorizontalLayout {
+                            alignment: start;
                             Button {
                                 text: "Add / Detect Runtime";
+                                primary: true;
                                 clicked => { root.open-add-dialog(); }
                             }
                         }
@@ -149,102 +160,88 @@ export component RuntimesView {
 
                             Text {
                                 text: runtime.name;
-                                font-size: 16px;
+                                font-size: Theme.font-lg;
                                 font-weight: 600;
                                 color: Theme.text;
+                                vertical-alignment: center;
                             }
-                            if runtime.is-default : Rectangle {
-                                height: 22px;
-                                border-radius: 11px;
-                                background: Theme.accent-soft;
-
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    cross-axis-alignment: center;
-
-                                    Text {
-                                        text: "Default";
-                                        font-size: 11px;
-                                        font-weight: 700;
-                                        color: Theme.accent;
-                                    }
-                                }
+                            if runtime.is-default : InlineStatusBadge {
+                                label: "Default";
+                                tone: "accent";
                             }
                             Rectangle {
-                                height: 22px;
-                                border-radius: 11px;
+                                height: 24px;
+                                border-radius: Theme.radius-pill;
                                 background: Theme.neutral-soft;
 
                                 HorizontalLayout {
                                     padding-left: 8px;
                                     padding-right: 8px;
-                                    cross-axis-alignment: center;
+                                    alignment: center;
 
                                     Text {
                                         text: runtime.source == "managed" ? "Managed" : "External";
-                                        font-size: 11px;
+                                        font-size: Theme.font-xs;
                                         font-weight: 600;
                                         color: Theme.text-muted;
+                                        vertical-alignment: center;
                                     }
                                 }
                             }
-                            Text {
-                                text: runtime.validation-label;
-                                font-size: 12px;
-                                font-weight: 600;
-                                color: runtime.validation-status == "valid"
-                                    ? Theme.success
-                                    : (runtime.validation-status == "invalid" ? Theme.danger : Theme.text-muted);
+                            InlineStatusBadge {
+                                label: runtime.validation-label;
+                                tone: runtime.validation-status == "valid"
+                                    ? "success"
+                                    : (runtime.validation-status == "invalid" ? "danger" : "neutral");
                             }
                             Text {
                                 text: runtime.runtime-type;
-                                font-size: 12px;
+                                font-size: Theme.font-xs;
                                 color: Theme.text-muted;
                                 horizontal-stretch: 1;
+                                vertical-alignment: center;
                             }
                             Text {
                                 text: "v" + runtime.version;
-                                font-size: 12px;
+                                font-size: Theme.font-xs;
                                 color: Theme.text-muted;
+                                vertical-alignment: center;
                             }
                         }
 
-                        Text {
-                            text: "Executable: " + runtime.executable-path;
-                            font-size: 12px;
-                            color: Theme.text-muted;
-                            overflow: elide;
+                        CopyablePathRow {
+                            label: "Executable";
+                            value: runtime.executable-path;
+                            copy(label, text) => { root.copy-text(label, text); }
                         }
-                        if runtime.install-dir != "" : Text {
-                            text: "Install dir: " + runtime.install-dir;
-                            font-size: 12px;
-                            color: Theme.text-muted;
-                            overflow: elide;
+                        if runtime.install-dir != "" : CopyablePathRow {
+                            label: "Install dir";
+                            value: runtime.install-dir;
+                            copy(label, text) => { root.copy-text(label, text); }
                         }
                         if runtime.last-validated-at != "" : Text {
                             text: "Last validated: " + runtime.last-validated-at;
-                            font-size: 11px;
+                            font-size: Theme.font-xs;
                             color: Theme.text-muted;
                         }
 
                         if runtime.validation-status == "invalid" : Rectangle {
                             background: Theme.danger-soft;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-sm;
 
                             VerticalLayout {
-                                padding: 8px;
+                                padding: 10px;
                                 spacing: 2px;
 
                                 Text {
                                     text: "Runtime validation failed";
-                                    font-size: 12px;
+                                    font-size: Theme.font-xs;
                                     font-weight: 700;
                                     color: Theme.danger;
                                 }
                                 Text {
                                     text: "The binary is missing, not executable, or failed its version check. Reinstall or register it again before using it as default.";
-                                    font-size: 12px;
+                                    font-size: Theme.font-xs;
                                     color: Theme.danger;
                                     wrap: word-wrap;
                                 }
@@ -253,13 +250,18 @@ export component RuntimesView {
 
                         HorizontalLayout {
                             spacing: 6px;
+                            padding-top: 4px;
                             cross-axis-alignment: center;
 
                             if runtime.can-set-default : Button {
                                 text: "Set Default";
                                 clicked => { root.set-default-runtime(runtime.id); }
                             }
-                            Button {
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: transparent;
+                            }
+                            DangerButton {
                                 text: "Remove";
                                 clicked => {
                                     root.request-remove-runtime(
@@ -277,14 +279,15 @@ export component RuntimesView {
                 HorizontalLayout {
                     spacing: 8px;
                     cross-axis-alignment: center;
-                    padding-top: 8px;
+                    padding-top: 12px;
 
                     Text {
                         text: "Detected on this machine";
-                        font-size: 15px;
+                        font-size: Theme.font-md;
                         font-weight: 600;
                         color: Theme.text;
                         horizontal-stretch: 1;
+                        vertical-alignment: center;
                     }
                     Button {
                         text: "Scan Again";
@@ -295,7 +298,7 @@ export component RuntimesView {
 
                 if root.detected-runtimes.length == 0 : Text {
                     text: "No PHP or Node.js installation detected in PATH, version managers, or common locations.";
-                    font-size: 13px;
+                    font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
                 }
@@ -313,32 +316,29 @@ export component RuntimesView {
 
                         VerticalLayout {
                             horizontal-stretch: 1;
-                            spacing: 2px;
+                            spacing: 4px;
 
                             Text {
                                 text: item.name + " · " + item.source-hint;
-                                font-size: 14px;
+                                font-size: Theme.font-base;
                                 font-weight: 600;
                                 color: Theme.text;
                             }
-                            Text {
-                                text: item.executable-path;
-                                font-size: 11px;
-                                color: Theme.text-muted;
-                                overflow: elide;
+                            CopyablePathRow {
+                                label: "Executable";
+                                value: item.executable-path;
+                                copy(label, text) => { root.copy-text(label, text); }
                             }
                             if item.available-binaries != "" : Text {
                                 text: "Binaries: " + item.available-binaries;
-                                font-size: 11px;
+                                font-size: Theme.font-xs;
                                 color: Theme.text-muted;
-                                overflow: elide;
+                                wrap: word-wrap;
                             }
                         }
-                        if item.registered : Text {
-                            text: "Registered";
-                            font-size: 12px;
-                            font-weight: 600;
-                            color: Theme.success;
+                        if item.registered : InlineStatusBadge {
+                            label: "Registered";
+                            tone: "success";
                         }
                         if !item.registered : Button {
                             text: "Register";
@@ -353,7 +353,7 @@ export component RuntimesView {
 
                     Text {
                         text: "Managed versions are installed from \"Add / Detect Runtime\" → Install Managed, with HTTPS download, SHA-256 verification, and progress that can be cancelled.";
-                        font-size: 11px;
+                        font-size: Theme.font-xs;
                         color: Theme.text-muted;
                         wrap: word-wrap;
                     }

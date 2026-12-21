@@ -167,6 +167,15 @@ fn register_callbacks(ui: &MainWindow, command_tx: &mpsc::UnboundedSender<AppCom
     }
     {
         let send = send.clone();
+        ui.on_copy_text(move |label, text| {
+            send(AppCommand::CopyText {
+                label: label.to_string(),
+                text: text.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
         ui.on_open_service_log_folder(move |id| {
             send(AppCommand::OpenServiceLogFolder { id: id.to_string() });
         });
@@ -406,6 +415,18 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
     ui.set_config_dir(state.config_dir.display().to_string().into());
     ui.set_services_total(state.service_total as i32);
     ui.set_services_running(state.service_running as i32);
+    let services_failed = state
+        .services
+        .iter()
+        .filter(|service| service.status == ServiceStatus::Failed)
+        .count() as i32;
+    let services_conflicts = state
+        .services
+        .iter()
+        .filter(|service| !service.conflicts.is_empty())
+        .count() as i32;
+    ui.set_services_failed(services_failed);
+    ui.set_services_conflicts(services_conflicts);
 
     let services: Vec<ServiceRow> = state.services.iter().map(service_row).collect();
     ui.set_services(slint::ModelRc::new(slint::VecModel::from(services)));

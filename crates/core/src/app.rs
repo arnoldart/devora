@@ -568,6 +568,7 @@ impl AppCore {
             AppCommand::ReadServiceLogs { id } => self.read_logs_impl(&id),
             AppCommand::OpenServiceLogFolder { id } => self.open_service_log_folder_impl(&id),
             AppCommand::CopyServiceLogs { id } => self.copy_logs_impl(&id),
+            AppCommand::CopyText { label, text } => self.copy_text_impl(&label, &text),
             AppCommand::OpenWebUi { id } => self.open_web_ui_impl(&id),
             AppCommand::CheckPort { port } => self.check_port_impl(port),
             AppCommand::RefreshPorts => self.state_events(),
@@ -1760,6 +1761,20 @@ impl AppCore {
                 message: "Logs copied to clipboard".to_string(),
             }],
             Err(error) => error_event(format!("Failed to copy logs: {error}")),
+        }
+    }
+
+    fn copy_text_impl(&self, label: &str, text: &str) -> Vec<AppEvent> {
+        if text.trim().is_empty() {
+            return vec![AppEvent::NoticeOccurred {
+                message: format!("No {label} to copy"),
+            }];
+        }
+        match devora_platform::copy_to_clipboard(text) {
+            Ok(()) => vec![AppEvent::NoticeOccurred {
+                message: format!("{label} copied to clipboard"),
+            }],
+            Err(error) => error_event(format!("Failed to copy {label}: {error}")),
         }
     }
 

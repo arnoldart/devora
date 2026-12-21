@@ -2,38 +2,63 @@ import { Theme } from "../theme.slint";
 
 component SidebarItem inherits Rectangle {
     in property <string> label;
-    in property <string> icon;
+    in property <image> icon;
     in property <bool> active: false;
     callback clicked();
 
     height: 38px;
     border-radius: Theme.radius;
-    background: root.active ? Theme.accent-soft : transparent;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.focus-ring;
+    background: root.active ? Theme.accent-soft
+        : (ta.pressed ? Theme.neutral-soft
+        : (ta.has-hover ? Theme.surface-muted : transparent));
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checked: root.active;
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
 
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 10px;
-        cross-axis-alignment: center;
+        alignment: start;
 
-        Text {
-            text: root.icon;
+        VerticalLayout {
+            alignment: center;
             width: 20px;
-            font-size: 14px;
-            color: root.active ? Theme.accent : Theme.text-muted;
-            vertical-alignment: center;
+
+            Image {
+                source: root.icon;
+                width: 18px;
+                height: 18px;
+                colorize: root.active ? Theme.accent : Theme.text-muted;
+            }
         }
         Text {
             text: root.label;
-            font-size: 14px;
+            font-size: Theme.font-base;
             font-weight: root.active ? 600 : 400;
             color: root.active ? Theme.accent : Theme.text;
             vertical-alignment: center;
         }
     }
 
-    TouchArea {
-        clicked => { root.clicked(); }
+    ta := TouchArea {
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
         mouse-cursor: pointer;
     }
 }
@@ -56,27 +81,30 @@ export component Sidebar inherits Rectangle {
             padding-left: 8px;
             padding-bottom: 16px;
             spacing: 8px;
-            cross-axis-alignment: center;
+            alignment: start;
 
-            Rectangle {
-                width: 28px;
-                height: 28px;
-                border-radius: 7px;
-                background: Theme.accent;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 7px;
+                    background: Theme.accent;
 
-                Text {
-                    text: "D";
-                    color: #ffffff;
-                    font-size: 15px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                    Text {
+                        text: "D";
+                        color: Theme.accent-on;
+                        font-size: Theme.font-md;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
             }
             Text {
                 text: "Devora";
                 color: Theme.text;
-                font-size: 17px;
+                font-size: Theme.font-xl;
                 font-weight: 700;
                 vertical-alignment: center;
             }
@@ -84,37 +112,37 @@ export component Sidebar inherits Rectangle {
 
         SidebarItem {
             label: "Dashboard";
-            icon: "▦";
+            icon: @image-url("../../../../assets/icons/dashboard.svg");
             active: root.current-page == 0;
             clicked => { root.navigate(0); }
         }
         SidebarItem {
             label: "Services";
-            icon: "⚙";
+            icon: @image-url("../../../../assets/icons/services.svg");
             active: root.current-page == 1;
             clicked => { root.navigate(1); }
         }
         SidebarItem {
             label: "Runtimes";
-            icon: "⬢";
+            icon: @image-url("../../../../assets/icons/runtimes.svg");
             active: root.current-page == 2;
             clicked => { root.navigate(2); }
         }
         SidebarItem {
             label: "Projects";
-            icon: "▣";
+            icon: @image-url("../../../../assets/icons/projects.svg");
             active: root.current-page == 3;
             clicked => { root.navigate(3); }
         }
         SidebarItem {
             label: "Ports";
-            icon: "⇄";
+            icon: @image-url("../../../../assets/icons/ports.svg");
             active: root.current-page == 4;
             clicked => { root.navigate(4); }
         }
         SidebarItem {
             label: "Settings";
-            icon: "☰";
+            icon: @image-url("../../../../assets/icons/settings.svg");
             active: root.current-page == 5;
             clicked => { root.navigate(5); }
         }
@@ -128,7 +156,7 @@ export component Sidebar inherits Rectangle {
         Text {
             text: "Local-first environment manager";
             color: Theme.text-muted;
-            font-size: 11px;
+            font-size: Theme.font-xs;
             wrap: word-wrap;
             horizontal-alignment: left;
         }

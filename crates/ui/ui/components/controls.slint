@@ -1,0 +1,157 @@
+import { Theme } from "../theme.slint";
+import { Button } from "std-widgets.slint";
+
+// Distinct destructive action button with accessible keyboard focus and
+// explicit hover/pressed/disabled states.
+export component DangerButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    min-height: 30px;
+    border-radius: Theme.radius-sm;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: !root.enabled ? Theme.border
+        : fs.has-focus ? Theme.focus-ring
+        : Theme.danger.with-alpha(0.45);
+    background: !root.enabled ? Theme.neutral-soft
+        : ta.pressed ? Theme.danger-soft-hover
+        : ta.has-hover ? Theme.danger-soft-hover
+        : Theme.danger-soft;
+    opacity: root.enabled ? 1.0 : 0.6;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        alignment: center;
+
+        Text {
+            text: root.text;
+            font-size: Theme.font-sm;
+            font-weight: 600;
+            color: root.enabled ? Theme.danger : Theme.text-muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
+    }
+}
+
+// Accessible tab button with a clear active underline indicator.
+export component TabButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 36px;
+    vertical-stretch: 0;
+    background: root.active ? Theme.accent-soft : (ta.has-hover ? Theme.surface-muted : transparent);
+    border-radius: Theme.radius-sm;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.focus-ring;
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-checked: root.active;
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    VerticalLayout {
+        alignment: stretch;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            alignment: center;
+            vertical-stretch: 1;
+
+            Text {
+                text: root.text;
+                font-size: Theme.font-sm;
+                font-weight: root.active ? 700 : 500;
+                color: root.active ? Theme.accent : Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            height: 2px;
+            background: root.active ? Theme.accent : transparent;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
+    }
+}
+
+// Metadata row for long paths/URIs so truncated values always have a Copy path.
+export component CopyablePathRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Theme.text-muted;
+    in property <bool> show-copy: true;
+    callback copy(string, string);
+
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.label + ": " + root.value;
+            font-size: Theme.font-xs;
+            color: root.value-color;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        if root.show-copy && root.value != "" && root.value != "—" : Button {
+            text: "Copy";
+            accessible-label: "Copy " + root.label;
+            min-height: 24px;
+            clicked => { root.copy(root.label, root.value); }
+        }
+    }
+}

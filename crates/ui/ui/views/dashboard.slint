@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { ServiceRow } from "../models.slint";
-import { StatusBadge, StatusKind } from "../components/status_badge.slint";
+import { InlineStatusBadge, StatusBadge, StatusHelpers, StatusKind } from "../components/status_badge.slint";
 import { Button, ScrollView } from "std-widgets.slint";
 
 component MetricCard inherits Rectangle {
@@ -21,21 +21,21 @@ component MetricCard inherits Rectangle {
 
         Text {
             text: root.title;
-            font-size: 12px;
+            font-size: Theme.font-xs;
             color: Theme.text-muted;
         }
         Text {
             text: root.value;
-            font-size: 22px;
+            font-size: Theme.font-metric;
             font-weight: 700;
             color: Theme.text;
-            overflow: elide;
+            wrap: word-wrap;
         }
         Text {
             text: root.detail;
-            font-size: 12px;
+            font-size: Theme.font-xs;
             color: Theme.text-muted;
-            overflow: elide;
+            wrap: word-wrap;
         }
     }
 }
@@ -47,6 +47,8 @@ export component DashboardView {
     in property <string> app-version: "";
     in property <int> services-total: 0;
     in property <int> services-running: 0;
+    in property <int> services-failed: 0;
+    in property <int> services-conflicts: 0;
     in property <[ServiceRow]> services;
 
     callback start-service(string);
@@ -54,149 +56,173 @@ export component DashboardView {
     callback restart-service(string);
     callback open-web-ui(string);
     callback open-services();
+    callback open-ports();
 
-    pure function status-kind(status: string) -> StatusKind {
-        if status == "running" {
-            return StatusKind.running;
-        }
-        if status == "starting" {
-            return StatusKind.starting;
-        }
-        if status == "stopping" {
-            return StatusKind.stopping;
-        }
-        if status == "failed" {
-            return StatusKind.failed;
-        }
-        if status == "stopped" {
-            return StatusKind.stopped;
-        }
-        return StatusKind.unknown;
-    }
-
-    VerticalLayout {
-        padding: Theme.page-padding;
-        spacing: 16px;
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
 
         VerticalLayout {
-            spacing: 4px;
-            Text {
-                text: "Dashboard";
-                font-size: 24px;
-                font-weight: 700;
-                color: Theme.text;
-            }
-            Text {
-                text: "Local environment overview";
-                font-size: 13px;
-                color: Theme.text-muted;
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 12px;
-
-            MetricCard {
-                title: "Operating System";
-                value: root.os-name;
-                detail: root.os-version + " · " + root.arch;
-            }
-            MetricCard {
-                title: "Services Running";
-                value: root.services-running + " / " + root.services-total;
-                detail: "From the local registry";
-            }
-            MetricCard {
-                title: "Devora Version";
-                value: "v" + root.app-version;
-                detail: "Apache-2.0 licensed";
-            }
-        }
-
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.border;
-
-            HorizontalLayout {
-                padding: 16px;
-                spacing: 12px;
-                cross-axis-alignment: center;
-
-                StatusBadge { kind: StatusKind.running; }
-
-                VerticalLayout {
-                    spacing: 2px;
-                    Text {
-                        text: "Environment ready";
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    Text {
-                        text: "Local data directories and the SQLite registry are initialized.";
-                        font-size: 12px;
-                        color: Theme.text-muted;
-                    }
-                }
-            }
-        }
-
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.border;
-            vertical-stretch: 1;
+            width: sv.visible-width;
+            alignment: start;
+            padding: Theme.page-padding;
+            spacing: 16px;
 
             VerticalLayout {
-                padding: 16px;
-                spacing: 10px;
+                spacing: 4px;
+                Text {
+                    text: "Dashboard";
+                    font-size: Theme.font-page;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Local environment overview";
+                    font-size: Theme.font-sm;
+                    color: Theme.text-muted;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.spacing;
+
+                MetricCard {
+                    title: "Operating System";
+                    value: root.os-name;
+                    detail: root.os-version + " · " + root.arch;
+                }
+                MetricCard {
+                    title: "Services Running";
+                    value: root.services-running + " / " + root.services-total;
+                    detail: "From the local registry";
+                }
+                MetricCard {
+                    title: "Devora Version";
+                    value: "v" + root.app-version;
+                    detail: "Apache-2.0 licensed";
+                }
+            }
+
+            // Environment health banner derived from actual service states.
+            Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: root.services-failed > 0 ? Theme.danger.with-alpha(0.4)
+                    : (root.services-conflicts > 0 ? Theme.warning.with-alpha(0.4) : Theme.border);
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    padding: 16px;
+                    spacing: 12px;
                     cross-axis-alignment: center;
 
-                    Text {
-                        text: "Quick Services";
-                        font-size: 15px;
-                        font-weight: 600;
-                        color: Theme.text;
-                        horizontal-stretch: 1;
+                    if root.services-failed > 0 : InlineStatusBadge {
+                        label: "Attention";
+                        tone: "danger";
                     }
-                    Button {
-                        text: "Open Services";
+                    if root.services-failed == 0 && root.services-conflicts > 0 : InlineStatusBadge {
+                        label: "Warning";
+                        tone: "warning";
+                    }
+                    if root.services-failed == 0 && root.services-conflicts == 0 : InlineStatusBadge {
+                        label: "Ready";
+                        tone: "success";
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+
+                        Text {
+                            text: root.services-failed > 0
+                                ? (root.services-failed == 1
+                                    ? "1 service failed"
+                                    : root.services-failed + " services failed")
+                                : (root.services-conflicts > 0
+                                    ? (root.services-conflicts == 1
+                                        ? "1 service has a port conflict"
+                                        : root.services-conflicts + " services have port conflicts")
+                                    : "Environment ready");
+                            font-size: Theme.font-base;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: root.services-failed > 0
+                                ? "Open Services to inspect logs and restart failed instances."
+                                : (root.services-conflicts > 0
+                                    ? "Open Ports or Services to inspect conflicting processes and change ports."
+                                    : "Local data directories and the SQLite registry are initialized.");
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if root.services-failed > 0 : Button {
+                        text: "Review Services";
                         clicked => { root.open-services(); }
                     }
-                }
-
-                if root.services.length == 0 : VerticalLayout {
-                    spacing: 8px;
-
-                    Text {
-                        text: "No services registered yet. Add Mailpit or PostgreSQL from the Services page to get quick Start / Stop controls here.";
-                        font-size: 13px;
-                        color: Theme.text-muted;
-                        wrap: word-wrap;
+                    if root.services-failed == 0 && root.services-conflicts > 0 : Button {
+                        text: "Inspect Ports";
+                        clicked => { root.open-ports(); }
                     }
+                }
+            }
+
+            Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
                     HorizontalLayout {
-                        Button {
-                            text: "Go to Services";
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "Quick Services";
+                            font-size: Theme.font-md;
+                            font-weight: 600;
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        if root.services.length > 0 : Button {
+                            text: "Open Services";
                             clicked => { root.open-services(); }
                         }
                     }
-                }
 
-                if root.services.length > 0 : ScrollView {
-                    vertical-stretch: 1;
+                    if root.services.length == 0 : VerticalLayout {
+                        spacing: 8px;
 
-                    VerticalLayout {
+                        Text {
+                            text: "No services registered yet. Add Mailpit, PostgreSQL, Nginx, MySQL, or MariaDB from the Services page to get quick Start / Stop controls here.";
+                            font-size: Theme.font-sm;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Go to Services";
+                                primary: true;
+                                clicked => { root.open-services(); }
+                            }
+                        }
+                    }
+
+                    if root.services.length > 0 : VerticalLayout {
                         spacing: 8px;
 
                         for service in root.services : Rectangle {
                             background: Theme.surface-muted;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-sm;
 
                             HorizontalLayout {
                                 padding: 10px;
@@ -205,18 +231,20 @@ export component DashboardView {
 
                                 Text {
                                     text: service.name;
-                                    font-size: 14px;
+                                    font-size: Theme.font-base;
                                     font-weight: 600;
                                     color: Theme.text;
+                                    vertical-alignment: center;
                                 }
                                 StatusBadge {
-                                    kind: status-kind(service.status);
+                                    kind: StatusHelpers.status-kind(service.status);
                                 }
                                 Text {
                                     text: service.source == "managed" ? "Managed" : "External";
-                                    font-size: 11px;
+                                    font-size: Theme.font-xs;
                                     color: Theme.text-muted;
                                     horizontal-stretch: 1;
+                                    vertical-alignment: center;
                                 }
                                 if service.can-start : Button {
                                     text: "Start";

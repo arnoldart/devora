@@ -9,6 +9,27 @@ export enum StatusKind {
     unknown,
 }
 
+export global StatusHelpers {
+    public pure function status-kind(status: string) -> StatusKind {
+        if status == "running" {
+            return StatusKind.running;
+        }
+        if status == "starting" {
+            return StatusKind.starting;
+        }
+        if status == "stopping" {
+            return StatusKind.stopping;
+        }
+        if status == "failed" {
+            return StatusKind.failed;
+        }
+        if status == "stopped" {
+            return StatusKind.stopped;
+        }
+        return StatusKind.unknown;
+    }
+}
+
 // Status is always shown with an icon AND a text label, never color alone.
 export component StatusBadge inherits Rectangle {
     in property <StatusKind> kind: StatusKind.unknown;
@@ -64,7 +85,7 @@ export component StatusBadge inherits Rectangle {
 
     height: 26px;
     background: root.bg;
-    border-radius: 13px;
+    border-radius: Theme.radius-pill;
     border-width: 1px;
     border-color: root.fg.with-alpha(0.25);
 
@@ -76,13 +97,65 @@ export component StatusBadge inherits Rectangle {
         Text {
             text: root.icon;
             color: root.fg;
-            font-size: 12px;
+            font-size: Theme.font-xs;
             vertical-alignment: center;
         }
         Text {
             text: root.label;
             color: root.fg;
-            font-size: 12px;
+            font-size: Theme.font-xs;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// General-purpose status pill (e.g. Valid/Invalid, Available/Conflict)
+// that always pairs an icon with text.
+export component InlineStatusBadge inherits Rectangle {
+    in property <string> label;
+    // "success" | "warning" | "danger" | "accent" | "neutral"
+    in property <string> tone: "neutral";
+
+    out property <string> icon: root.tone == "success" ? "✓"
+        : root.tone == "danger" ? "✕"
+        : root.tone == "warning" ? "!"
+        : root.tone == "accent" ? "●"
+        : "○";
+    out property <color> fg: root.tone == "success" ? Theme.success
+        : root.tone == "danger" ? Theme.danger
+        : root.tone == "warning" ? Theme.warning
+        : root.tone == "accent" ? Theme.accent
+        : Theme.text-muted;
+    out property <color> bg: root.tone == "success" ? Theme.success-soft
+        : root.tone == "danger" ? Theme.danger-soft
+        : root.tone == "warning" ? Theme.warning-soft
+        : root.tone == "accent" ? Theme.accent-soft
+        : Theme.neutral-soft;
+
+    height: 24px;
+    background: root.bg;
+    border-radius: Theme.radius-pill;
+    border-width: 1px;
+    border-color: root.fg.with-alpha(0.25);
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+        alignment: center;
+
+        Text {
+            text: root.icon;
+            color: root.fg;
+            font-size: Theme.font-xs;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: root.fg;
+            font-size: Theme.font-xs;
             font-weight: 600;
             vertical-alignment: center;
         }

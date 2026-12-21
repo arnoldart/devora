@@ -23,14 +23,52 @@ import {
     RuntimeRow,
     ServiceRow,
 } from "models.slint";
-import { Button } from "std-widgets.slint";
+import { Button, Palette } from "std-widgets.slint";
+
+component ModalOverlay inherits Rectangle {
+    in property <bool> close-on-escape: true;
+    callback escape-pressed();
+
+    x: 0px;
+    y: 0px;
+    width: 100%;
+    height: 100%;
+    background: Theme.backdrop;
+
+    // Intercept clicks so pointer events never leak to the sidebar or page behind.
+    TouchArea { }
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        init => {
+            fs.focus();
+        }
+
+        key-pressed(event) => {
+            if root.close-on-escape && event.text == Key.Escape {
+                root.escape-pressed();
+                return accept;
+            }
+            return reject;
+        }
+
+        @children
+    }
+}
 
 export component MainWindow inherits Window {
     title: "Devora";
     min-width: 960px;
     min-height: 640px;
     background: Theme.bg;
-    default-font-size: 14px;
+    default-font-size: Theme.font-base;
+
+    // Keep std-widgets (Button, LineEdit, CheckBox, SpinBox) aligned with Theme.
+    init => {
+        Palette.color-scheme = Theme.dark-mode ? ColorScheme.dark : ColorScheme.light;
+    }
 
     in-out property <int> current-page: 0;
     in property <string> os-name: "";
@@ -43,6 +81,8 @@ export component MainWindow inherits Window {
     in property <string> config-dir: "";
     in property <int> services-total: 0;
     in property <int> services-running: 0;
+    in property <int> services-failed: 0;
+    in property <int> services-conflicts: 0;
 
     // Tahap 1 state
     in property <[ServiceRow]> services;
@@ -83,6 +123,7 @@ export component MainWindow inherits Window {
     in-out property <bool> show-remove: false;
     in-out property <string> remove-id: "";
     in-out property <string> remove-name: "";
+    in-out property <string> remove-type: "";
     in-out property <string> remove-source: "";
     in-out property <string> remove-data-dir: "";
     in-out property <bool> remove-has-data-dir: false;
@@ -92,10 +133,17 @@ export component MainWindow inherits Window {
     in-out property <string> remove-runtime-name: "";
     in-out property <string> remove-runtime-source: "";
     in-out property <string> remove-runtime-install-dir: "";
+    out property <bool> any-modal-open: root.show-add-dialog
+        || root.show-logs
+        || root.show-edit
+        || root.show-remove
+        || root.show-add-runtime-dialog
+        || root.show-remove-runtime;
 
     // Existing callbacks
     callback open-logs-folder();
     callback open-data-folder();
+    callback copy-text(string, string);
 
     // Tahap 1 callbacks
     callback scan-services();
@@ -123,8 +171,16 @@ export component MainWindow inherits Window {
     callback set-default-runtime(string);
     callback remove-runtime(string);
 
-    HorizontalLayout {
-        Sidebar {
+    FocusScope {
+        width: 100%;
+        height: 100%;
+        enabled: !root.any-modal-open;
+
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+
+            Sidebar {
             current-page: root.current-page;
             navigate(page) => { root.current-page = page; }
         }
@@ -138,334 +194,381 @@ export component MainWindow inherits Window {
             horizontal-stretch: 1;
             background: Theme.bg;
 
-            if root.current-page == 0 : DashboardView {
-                os-name: root.os-name;
-                os-version: root.os-version;
-                arch: root.arch;
-                app-version: root.app-version;
-                services-total: root.services-total;
-                services-running: root.services-running;
-                services: root.services;
-                start-service(id) => { root.start-service(id); }
-                stop-service(id) => { root.stop-service(id); }
-                restart-service(id) => { root.restart-service(id); }
-                open-web-ui(id) => { root.open-web-ui(id); }
-                open-services() => { root.current-page = 1; }
-            }
-            if root.current-page == 1 : ServicesView {
-                services: root.services;
-                installing: root.installing;
-                install-label: root.install-label;
-                install-progress: root.install-progress;
-                install-detail: root.install-detail;
-                open-add-dialog() => {
-                    root.show-add-dialog = true;
-                    root.scan-services();
-                }
-                start-service(id) => { root.start-service(id); }
-                stop-service(id) => { root.stop-service(id); }
-                force-stop-service(id) => { root.force-stop-service(id); }
-                restart-service(id) => { root.restart-service(id); }
-                reload-service(id) => { root.reload-service(id); }
-                request-logs(id) => {
-                    root.log-service-id = id;
-                    root.log-service-name = "";
-                    root.log-stdout = "";
-                    root.log-stderr = "";
-                    root.log-dir = "";
-                    root.show-logs = true;
-                    root.read-service-logs(id);
-                }
-                request-edit(id, name, p1label, p1, p2label, p2, has2) => {
-                    root.edit-id = id;
-                    root.edit-name = name;
-                    root.edit-port1-label = p1label;
-                    root.edit-port1 = p1;
-                    root.edit-port2-label = p2label;
-                    root.edit-port2 = p2;
-                    root.edit-has-port2 = has2;
-                    root.show-edit = true;
-                }
-                request-remove(id, name, source, data-dir) => {
-                    root.remove-id = id;
-                    root.remove-name = name;
-                    root.remove-source = source;
-                    root.remove-data-dir = data-dir;
-                    root.remove-has-data-dir = data-dir != "";
-                    root.show-remove = true;
-                }
-                open-web-ui(id) => { root.open-web-ui(id); }
-                cancel-install() => { root.cancel-install(); }
-            }
-            if root.current-page == 2 : RuntimesView {
-                runtimes: root.runtimes;
-                detected-runtimes: root.detected-runtimes;
-                runtime-managed: root.runtime-managed;
-                installing: root.installing;
-                install-label: root.install-label;
-                install-progress: root.install-progress;
-                install-detail: root.install-detail;
-                open-add-dialog() => {
-                    root.show-add-runtime-dialog = true;
-                    root.scan-runtimes();
-                }
-                scan-runtimes() => { root.scan-runtimes(); }
-                register-runtime(runtime-type, executable-path) => {
-                    root.register-runtime(runtime-type, executable-path);
-                }
-                install-runtime(runtime-type, version) => {
-                    root.install-runtime(runtime-type, version);
-                }
-                cancel-install() => { root.cancel-install(); }
-                set-default-runtime(id) => { root.set-default-runtime(id); }
-                request-remove-runtime(id, name, source, install-dir) => {
-                    root.remove-runtime-id = id;
-                    root.remove-runtime-name = name;
-                    root.remove-runtime-source = source;
-                    root.remove-runtime-install-dir = install-dir;
-                    root.show-remove-runtime = true;
-                }
-            }
-            if root.current-page == 3 : ProjectsView { }
-            if root.current-page == 4 : PortsView {
-                ports: root.port-rows;
-                custom-port-message: root.custom-port-message;
-                custom-port-ok: root.custom-port-ok;
-                check-port(text) => { root.check-port(text); }
-                refresh-ports() => { root.refresh-ports(); }
-            }
-            if root.current-page == 5 : SettingsView {
-                data-dir: root.data-dir;
-                logs-dir: root.logs-dir;
-                config-dir: root.config-dir;
-                app-version: root.app-version;
-                slint-version: root.slint-version;
-                open-logs-folder => { root.open-logs-folder(); }
-                open-data-folder => { root.open-data-folder(); }
-            }
+            VerticalLayout {
+                // Active view takes all remaining height so banners never obscure controls.
+                Rectangle {
+                    vertical-stretch: 1;
+                    horizontal-stretch: 1;
+                    background: Theme.bg;
+                    clip: true;
 
-            // Notice banner
-            Rectangle {
-                visible: root.notice-message != "";
-                x: 24px;
-                y: parent.height - 116px;
-                width: parent.width - 48px;
-                height: 44px;
-                background: Theme.success-soft;
-                border-color: Theme.success;
-                border-width: 1px;
-                border-radius: Theme.radius;
-
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 8px;
-                    spacing: 10px;
-                    cross-axis-alignment: center;
-
-                    Text {
-                        text: "✓";
-                        color: Theme.success;
-                        font-size: 13px;
-                        vertical-alignment: center;
+                    if root.current-page == 0 : DashboardView {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        os-name: root.os-name;
+                        os-version: root.os-version;
+                        arch: root.arch;
+                        app-version: root.app-version;
+                        services-total: root.services-total;
+                        services-running: root.services-running;
+                        services-failed: root.services-failed;
+                        services-conflicts: root.services-conflicts;
+                        services: root.services;
+                        start-service(id) => { root.start-service(id); }
+                        stop-service(id) => { root.stop-service(id); }
+                        restart-service(id) => { root.restart-service(id); }
+                        open-web-ui(id) => { root.open-web-ui(id); }
+                        open-services() => { root.current-page = 1; }
+                        open-ports() => { root.current-page = 4; }
                     }
-                    Text {
-                        text: root.notice-message;
-                        color: Theme.success;
-                        font-size: 13px;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                        vertical-alignment: center;
+                    if root.current-page == 1 : ServicesView {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        services: root.services;
+                        installing: root.installing;
+                        install-label: root.install-label;
+                        install-progress: root.install-progress;
+                        install-detail: root.install-detail;
+                        open-add-dialog() => {
+                            root.show-add-dialog = true;
+                            root.scan-services();
+                        }
+                        start-service(id) => { root.start-service(id); }
+                        stop-service(id) => { root.stop-service(id); }
+                        force-stop-service(id) => { root.force-stop-service(id); }
+                        restart-service(id) => { root.restart-service(id); }
+                        reload-service(id) => { root.reload-service(id); }
+                        request-logs(id) => {
+                            root.log-service-id = id;
+                            root.log-service-name = "";
+                            root.log-stdout = "";
+                            root.log-stderr = "";
+                            root.log-dir = "";
+                            root.show-logs = true;
+                            root.read-service-logs(id);
+                        }
+                        request-edit(id, name, p1label, p1, p2label, p2, has2) => {
+                            root.edit-id = id;
+                            root.edit-name = name;
+                            root.edit-port1-label = p1label;
+                            root.edit-port1 = p1;
+                            root.edit-port2-label = p2label;
+                            root.edit-port2 = p2;
+                            root.edit-has-port2 = has2;
+                            root.show-edit = true;
+                        }
+                        request-remove(id, name, service-type, source, data-dir) => {
+                            root.remove-id = id;
+                            root.remove-name = name;
+                            root.remove-type = service-type;
+                            root.remove-source = source;
+                            root.remove-data-dir = data-dir;
+                            root.remove-has-data-dir = data-dir != "";
+                            root.show-remove = true;
+                        }
+                        open-web-ui(id) => { root.open-web-ui(id); }
+                        cancel-install() => { root.cancel-install(); }
+                        copy-text(label, text) => { root.copy-text(label, text); }
                     }
-                    Button {
-                        text: "Dismiss";
-                        clicked => { root.notice-message = ""; }
+                    if root.current-page == 2 : RuntimesView {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        runtimes: root.runtimes;
+                        detected-runtimes: root.detected-runtimes;
+                        runtime-managed: root.runtime-managed;
+                        installing: root.installing;
+                        install-label: root.install-label;
+                        install-progress: root.install-progress;
+                        install-detail: root.install-detail;
+                        open-add-dialog() => {
+                            root.show-add-runtime-dialog = true;
+                            root.scan-runtimes();
+                        }
+                        scan-runtimes() => { root.scan-runtimes(); }
+                        register-runtime(runtime-type, executable-path) => {
+                            root.register-runtime(runtime-type, executable-path);
+                        }
+                        install-runtime(runtime-type, version) => {
+                            root.install-runtime(runtime-type, version);
+                        }
+                        cancel-install() => { root.cancel-install(); }
+                        set-default-runtime(id) => { root.set-default-runtime(id); }
+                        request-remove-runtime(id, name, source, install-dir) => {
+                            root.remove-runtime-id = id;
+                            root.remove-runtime-name = name;
+                            root.remove-runtime-source = source;
+                            root.remove-runtime-install-dir = install-dir;
+                            root.show-remove-runtime = true;
+                        }
+                        copy-text(label, text) => { root.copy-text(label, text); }
                     }
-                }
-            }
-
-            // Error banner overlay, shown only when the core reports an error.
-            Rectangle {
-                visible: root.error-message != "";
-                x: 24px;
-                y: parent.height - 64px;
-                width: parent.width - 48px;
-                height: 44px;
-                background: Theme.danger-soft;
-                border-color: Theme.danger;
-                border-width: 1px;
-                border-radius: Theme.radius;
-
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 8px;
-                    spacing: 10px;
-                    cross-axis-alignment: center;
-
-                    Text {
-                        text: "✕";
-                        color: Theme.danger;
-                        font-size: 13px;
-                        vertical-alignment: center;
+                    if root.current-page == 3 : ProjectsView {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
                     }
-                    Text {
-                        text: root.error-message;
-                        color: Theme.danger;
-                        font-size: 13px;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                        vertical-alignment: center;
+                    if root.current-page == 4 : PortsView {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        ports: root.port-rows;
+                        custom-port-message: root.custom-port-message;
+                        custom-port-ok: root.custom-port-ok;
+                        check-port(text) => { root.check-port(text); }
+                        refresh-ports() => { root.refresh-ports(); }
+                        copy-text(label, text) => { root.copy-text(label, text); }
                     }
-                    Button {
-                        text: "Dismiss";
-                        clicked => { root.error-message = ""; }
+                    if root.current-page == 5 : SettingsView {
+                        x: 0px;
+                        y: 0px;
+                        width: 100%;
+                        height: 100%;
+                        data-dir: root.data-dir;
+                        logs-dir: root.logs-dir;
+                        config-dir: root.config-dir;
+                        app-version: root.app-version;
+                        slint-version: root.slint-version;
+                        open-logs-folder => { root.open-logs-folder(); }
+                        open-data-folder => { root.open-data-folder(); }
+                        copy-text(label, text) => { root.copy-text(label, text); }
                     }
                 }
-            }
 
-            // Add / Detect Service dialog overlay
-            if root.show-add-dialog : Rectangle {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                background: #00000055;
+                // Non-overlay notification stack anchored cleanly below the active view.
+                if root.notice-message != "" || root.error-message != "" : VerticalLayout {
+                    padding-left: Theme.page-padding;
+                    padding-right: Theme.page-padding;
+                    padding-top: 8px;
+                    padding-bottom: 12px;
+                    spacing: 8px;
 
-                AddServiceDialog {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    detected: root.detected-services;
-                    managed: root.managed-options;
-                    downloading: root.installing;
-                    progress-label: root.install-label;
-                    progress-fraction: root.install-progress;
-                    progress-detail: root.install-detail;
-                    close() => { root.show-add-dialog = false; }
-                    scan() => { root.scan-services(); }
-                    register(service-type, binary-path) => { root.register-service(service-type, binary-path); }
-                    install(service-type, version) => { root.install-managed(service-type, version); }
-                    cancel-install() => { root.cancel-install(); }
-                }
-            }
+                    if root.notice-message != "" : Rectangle {
+                        min-height: 44px;
+                        background: Theme.success-soft;
+                        border-color: Theme.success;
+                        border-width: 1px;
+                        border-radius: Theme.radius;
 
-            // Log viewer overlay
-            if root.show-logs : Rectangle {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                background: #00000055;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 10px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 10px;
+                            cross-axis-alignment: center;
 
-                LogViewerPanel {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    service-name: root.log-service-name;
-                    log-dir: root.log-dir;
-                    stdout-text: root.log-stdout;
-                    stderr-text: root.log-stderr;
-                    close() => { root.show-logs = false; }
-                    refresh() => { root.read-service-logs(root.log-service-id); }
-                    copy() => { root.copy-service-logs(root.log-service-id); }
-                    open-folder() => { root.open-service-log-folder(root.log-service-id); }
-                }
-            }
+                            Text {
+                                text: "✓";
+                                color: Theme.success;
+                                font-size: Theme.font-sm;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.notice-message;
+                                color: Theme.success;
+                                font-size: Theme.font-sm;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                            Button {
+                                text: "Dismiss";
+                                clicked => { root.notice-message = ""; }
+                            }
+                        }
+                    }
 
-            // Edit ports overlay
-            if root.show-edit : Rectangle {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                background: #00000055;
+                    if root.error-message != "" : Rectangle {
+                        min-height: 44px;
+                        background: Theme.danger-soft;
+                        border-color: Theme.danger;
+                        border-width: 1px;
+                        border-radius: Theme.radius;
 
-                EditPortsDialog {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    service-name: root.edit-name;
-                    port1-label: root.edit-port1-label;
-                    port1: root.edit-port1;
-                    port2-label: root.edit-port2-label;
-                    port2: root.edit-port2;
-                    has-port2: root.edit-has-port2;
-                    close() => { root.show-edit = false; }
-                    save(port1, port2) => {
-                        root.update-service-ports(root.edit-id, port1, port2, root.edit-has-port2);
-                        root.show-edit = false;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 10px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+
+                            Text {
+                                text: "✕";
+                                color: Theme.danger;
+                                font-size: Theme.font-sm;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.error-message;
+                                color: Theme.danger;
+                                font-size: Theme.font-sm;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                            Button {
+                                text: "Copy";
+                                clicked => { root.copy-text("Error message", root.error-message); }
+                            }
+                            Button {
+                                text: "Dismiss";
+                                clicked => { root.error-message = ""; }
+                            }
+                        }
                     }
                 }
             }
+        }
+        }
+    }
 
-            // Confirm remove overlay
-            if root.show-remove : Rectangle {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                background: #00000055;
+    // Add / Detect Service modal overlay (covers entire window including sidebar)
+    if root.show-add-dialog : ModalOverlay {
+        close-on-escape: !root.installing;
+        escape-pressed() => { root.show-add-dialog = false; }
 
-                ConfirmRemoveDialog {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    service-name: root.remove-name;
-                    source: root.remove-source;
-                    data-dir: root.remove-data-dir;
-                    has-data-dir: root.remove-has-data-dir;
-                    cancel() => { root.show-remove = false; }
-                    confirm(delete-data) => {
-                        root.remove-service(root.remove-id, delete-data);
-                        root.show-remove = false;
-                    }
-                }
+        AddServiceDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            detected: root.detected-services;
+            managed: root.managed-options;
+            downloading: root.installing;
+            progress-label: root.install-label;
+            progress-fraction: root.install-progress;
+            progress-detail: root.install-detail;
+            close() => { root.show-add-dialog = false; }
+            scan() => { root.scan-services(); }
+            register(service-type, binary-path) => { root.register-service(service-type, binary-path); }
+            install(service-type, version) => { root.install-managed(service-type, version); }
+            cancel-install() => { root.cancel-install(); }
+            copy-text(label, text) => { root.copy-text(label, text); }
+        }
+    }
+
+    // Log viewer modal overlay
+    if root.show-logs : ModalOverlay {
+        escape-pressed() => { root.show-logs = false; }
+
+        LogViewerPanel {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            service-name: root.log-service-name;
+            log-dir: root.log-dir;
+            stdout-text: root.log-stdout;
+            stderr-text: root.log-stderr;
+            close() => { root.show-logs = false; }
+            refresh() => { root.read-service-logs(root.log-service-id); }
+            copy() => { root.copy-service-logs(root.log-service-id); }
+            copy-text(label, text) => { root.copy-text(label, text); }
+            open-folder() => { root.open-service-log-folder(root.log-service-id); }
+        }
+    }
+
+    // Edit ports modal overlay
+    if root.show-edit : ModalOverlay {
+        escape-pressed() => { root.show-edit = false; }
+
+        EditPortsDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            service-name: root.edit-name;
+            port1-label: root.edit-port1-label;
+            port1: root.edit-port1;
+            port2-label: root.edit-port2-label;
+            port2: root.edit-port2;
+            has-port2: root.edit-has-port2;
+            close() => { root.show-edit = false; }
+            save(port1, port2) => {
+                root.update-service-ports(root.edit-id, port1, port2, root.edit-has-port2);
+                root.show-edit = false;
             }
+        }
+    }
 
-            // Add / Detect Runtime dialog overlay
-            if root.show-add-runtime-dialog : Rectangle {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                background: #00000055;
+    // Confirm remove service modal overlay
+    if root.show-remove : ModalOverlay {
+        escape-pressed() => { root.show-remove = false; }
 
-                AddRuntimeDialog {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    detected: root.detected-runtimes;
-                    managed: root.runtime-managed;
-                    downloading: root.installing;
-                    progress-label: root.install-label;
-                    progress-fraction: root.install-progress;
-                    progress-detail: root.install-detail;
-                    close() => { root.show-add-runtime-dialog = false; }
-                    scan() => { root.scan-runtimes(); }
-                    register(runtime-type, executable-path) => {
-                        root.register-runtime(runtime-type, executable-path);
-                    }
-                    install(runtime-type, version) => {
-                        root.install-runtime(runtime-type, version);
-                    }
-                    cancel-install() => { root.cancel-install(); }
-                }
+        ConfirmRemoveDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            service-name: root.remove-name;
+            service-type: root.remove-type;
+            source: root.remove-source;
+            data-dir: root.remove-data-dir;
+            has-data-dir: root.remove-has-data-dir;
+            cancel() => { root.show-remove = false; }
+            confirm(delete-data) => {
+                root.remove-service(root.remove-id, delete-data);
+                root.show-remove = false;
             }
+        }
+    }
 
-            // Confirm remove runtime overlay
-            if root.show-remove-runtime : Rectangle {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                background: #00000055;
+    // Add / Detect Runtime modal overlay
+    if root.show-add-runtime-dialog : ModalOverlay {
+        close-on-escape: !root.installing;
+        escape-pressed() => { root.show-add-runtime-dialog = false; }
 
-                ConfirmRemoveRuntimeDialog {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    runtime-name: root.remove-runtime-name;
-                    source: root.remove-runtime-source;
-                    install-dir: root.remove-runtime-install-dir;
-                    cancel() => { root.show-remove-runtime = false; }
-                    confirm() => {
-                        root.remove-runtime(root.remove-runtime-id);
-                        root.show-remove-runtime = false;
-                    }
-                }
+        AddRuntimeDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            detected: root.detected-runtimes;
+            managed: root.runtime-managed;
+            downloading: root.installing;
+            progress-label: root.install-label;
+            progress-fraction: root.install-progress;
+            progress-detail: root.install-detail;
+            close() => { root.show-add-runtime-dialog = false; }
+            scan() => { root.scan-runtimes(); }
+            register(runtime-type, executable-path) => {
+                root.register-runtime(runtime-type, executable-path);
+            }
+            install(runtime-type, version) => {
+                root.install-runtime(runtime-type, version);
+            }
+            cancel-install() => { root.cancel-install(); }
+            copy-text(label, text) => { root.copy-text(label, text); }
+        }
+    }
+
+    // Confirm remove runtime modal overlay
+    if root.show-remove-runtime : ModalOverlay {
+        escape-pressed() => { root.show-remove-runtime = false; }
+
+        ConfirmRemoveRuntimeDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            runtime-name: root.remove-runtime-name;
+            source: root.remove-runtime-source;
+            install-dir: root.remove-runtime-install-dir;
+            cancel() => { root.show-remove-runtime = false; }
+            confirm() => {
+                root.remove-runtime(root.remove-runtime-id);
+                root.show-remove-runtime = false;
             }
         }
     }

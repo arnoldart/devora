@@ -11,21 +11,40 @@ export global Theme {
     out property <color> text: dark-mode ? #e7ecf1 : #1a2128;
     out property <color> text-muted: dark-mode ? #98a5b1 : #5e6a76;
 
-    out property <color> accent: dark-mode ? #60a5fa : #2563eb;
+    // Adjusted for >= 4.5:1 contrast on accent-soft and surface.
+    out property <color> accent: dark-mode ? #60a5fa : #1d4ed8;
+    out property <color> accent-on: dark-mode ? #0f172a : #ffffff;
     out property <color> accent-soft: dark-mode ? #1e3a5f : #dbeafe;
+    out property <color> focus-ring: dark-mode ? #93c5fd : #1d4ed8;
 
-    out property <color> success: dark-mode ? #4ade80 : #15803d;
+    // Adjusted for >= 4.5:1 contrast on surface-muted and success-soft.
+    out property <color> success: dark-mode ? #4ade80 : #166534;
     out property <color> success-soft: dark-mode ? #14351f : #dcfce7;
 
-    out property <color> warning: dark-mode ? #fbbf24 : #b45309;
+    out property <color> warning: dark-mode ? #fbbf24 : #92400e;
     out property <color> warning-soft: dark-mode ? #3a2c0a : #fef3c7;
 
-    out property <color> danger: dark-mode ? #f87171 : #b91c1c;
+    out property <color> danger: dark-mode ? #f87171 : #991b1b;
+    out property <color> danger-on: dark-mode ? #0f172a : #ffffff;
     out property <color> danger-soft: dark-mode ? #3b1515 : #fee2e2;
+    out property <color> danger-soft-hover: dark-mode ? #4c1d1d : #fecaca;
 
     out property <color> neutral-soft: dark-mode ? #262f38 : #e8ecf0;
+    out property <color> backdrop: #00000066;
+
+    // Typography scale (floor 12px for readability).
+    out property <length> font-xs: 12px;
+    out property <length> font-sm: 13px;
+    out property <length> font-base: 14px;
+    out property <length> font-md: 15px;
+    out property <length> font-lg: 16px;
+    out property <length> font-xl: 18px;
+    out property <length> font-metric: 22px;
+    out property <length> font-page: 24px;
 
     out property <length> radius: 8px;
+    out property <length> radius-sm: 6px;
+    out property <length> radius-pill: 12px;
     out property <length> spacing: 12px;
     out property <length> page-padding: 24px;
     out property <length> sidebar-width: 220px;

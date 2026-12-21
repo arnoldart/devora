@@ -1,4 +1,6 @@
 import { Theme } from "../theme.slint";
+import { CopyablePathRow } from "../components/controls.slint";
+import { InlineStatusBadge } from "../components/status_badge.slint";
 import { PortRow } from "../models.slint";
 import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 
@@ -9,31 +11,35 @@ export component PortsView {
 
     callback check-port(string);
     callback refresh-ports();
+    callback copy-text(string, string);
 
     in-out property <string> custom-port-input: "";
 
     VerticalLayout {
+        width: 100%;
+        height: 100%;
         padding: Theme.page-padding;
-        spacing: 12px;
+        spacing: Theme.spacing;
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: 12px;
             cross-axis-alignment: center;
 
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 2px;
+                spacing: 4px;
 
                 Text {
                     text: "Ports";
-                    font-size: 24px;
+                    font-size: Theme.font-page;
                     font-weight: 700;
                     color: Theme.text;
                 }
                 Text {
                     text: "Inspect ports configured by Devora services and check custom ports before starting a service.";
-                    font-size: 13px;
+                    font-size: Theme.font-sm;
                     color: Theme.text-muted;
+                    wrap: word-wrap;
                 }
             }
             Button {
@@ -54,30 +60,50 @@ export component PortsView {
 
                 Text {
                     text: "Check a custom port";
-                    font-size: 14px;
+                    font-size: Theme.font-base;
                     font-weight: 600;
                     color: Theme.text;
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: 10px;
+                    alignment: start;
                     cross-axis-alignment: center;
 
+                    Text {
+                        text: "Port number";
+                        font-size: Theme.font-sm;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
                     LineEdit {
                         text <=> root.custom-port-input;
                         placeholder-text: "e.g. 5433";
                         input-type: number;
-                        width: 180px;
+                        accessible-label: "Port number";
+                        width: 160px;
                     }
                     Button {
                         text: "Check Port";
+                        primary: true;
                         clicked => { root.check-port(root.custom-port-input); }
                     }
                 }
-                if root.custom-port-message != "" : Text {
-                    text: root.custom-port-message;
-                    font-size: 13px;
-                    color: root.custom-port-ok ? Theme.success : Theme.danger;
-                    wrap: word-wrap;
+                if root.custom-port-message != "" : HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    InlineStatusBadge {
+                        label: root.custom-port-ok ? "Available" : "In use";
+                        tone: root.custom-port-ok ? "success" : "danger";
+                    }
+                    Text {
+                        text: root.custom-port-message;
+                        font-size: Theme.font-sm;
+                        color: root.custom-port-ok ? Theme.success : Theme.danger;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
@@ -95,31 +121,33 @@ export component PortsView {
 
                 Text {
                     text: "Configured service ports";
-                    font-size: 14px;
+                    font-size: Theme.font-base;
                     font-weight: 600;
                     color: Theme.text;
                 }
 
                 if root.ports.length == 0 : Text {
                     text: "No services registered yet. Add a service to see its configured ports here.";
-                    font-size: 13px;
+                    font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
                 }
 
-                if root.ports.length > 0 : ScrollView {
+                if root.ports.length > 0 : sv := ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {
+                        width: sv.visible-width;
+                        alignment: start;
                         spacing: 8px;
 
                         for port in root.ports : Rectangle {
                             background: Theme.surface-muted;
-                            border-radius: 6px;
+                            border-radius: Theme.radius-sm;
 
                             VerticalLayout {
-                                padding: 10px;
-                                spacing: 4px;
+                                padding: 12px;
+                                spacing: 6px;
 
                                 HorizontalLayout {
                                     spacing: 8px;
@@ -127,32 +155,32 @@ export component PortsView {
 
                                     Text {
                                         text: port.label + " — " + port.host + ":" + port.port;
-                                        font-size: 13px;
+                                        font-size: Theme.font-sm;
                                         font-weight: 600;
                                         color: Theme.text;
+                                        font-family: "monospace";
+                                        vertical-alignment: center;
                                     }
                                     Text {
                                         text: port.service-name;
-                                        font-size: 12px;
+                                        font-size: Theme.font-xs;
                                         color: Theme.text-muted;
                                         horizontal-stretch: 1;
+                                        vertical-alignment: center;
                                     }
-                                    Text {
-                                        text: port.status;
-                                        font-size: 12px;
-                                        font-weight: 600;
-                                        color: port.status == "Conflict" ? Theme.danger : Theme.success;
+                                    InlineStatusBadge {
+                                        label: port.status;
+                                        tone: port.status == "Conflict" ? "danger" : "success";
                                     }
                                 }
-                                Text {
-                                    text: "Owner: " + port.owner;
-                                    font-size: 11px;
-                                    color: Theme.text-muted;
-                                    overflow: elide;
+                                CopyablePathRow {
+                                    label: "Owner";
+                                    value: port.owner;
+                                    copy(label, text) => { root.copy-text(label, text); }
                                 }
                                 if port.message != "" : Text {
                                     text: port.message;
-                                    font-size: 12px;
+                                    font-size: Theme.font-xs;
                                     color: Theme.danger;
                                     wrap: word-wrap;
                                 }

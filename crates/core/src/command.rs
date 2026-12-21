@@ -52,6 +52,10 @@ pub enum AppCommand {
     CopyServiceLogs {
         id: String,
     },
+    CopyText {
+        label: String,
+        text: String,
+    },
     OpenWebUi {
         id: String,
     },
@@ -107,6 +111,7 @@ impl AppCommand {
             Self::ReadServiceLogs { .. } => "read_service_logs",
             Self::OpenServiceLogFolder { .. } => "open_service_log_folder",
             Self::CopyServiceLogs { .. } => "copy_service_logs",
+            Self::CopyText { .. } => "copy_text",
             Self::OpenWebUi { .. } => "open_web_ui",
             Self::CheckPort { .. } => "check_port",
             Self::RefreshPorts => "refresh_ports",
