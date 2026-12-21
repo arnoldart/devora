@@ -155,3 +155,57 @@ export component CopyablePathRow inherits Rectangle {
         }
     }
 }
+
+// Accessible compact icon-only action button (>= 32x32px hit area).
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> icon-color: Theme.text;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 32px;
+    height: 32px;
+    border-radius: Theme.radius-sm;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.focus-ring;
+    background: !root.enabled ? transparent
+        : root.active ? Theme.accent-soft
+        : (ta.pressed ? Theme.neutral-soft
+        : (ta.has-hover ? Theme.surface-muted : transparent));
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Image {
+        source: root.icon;
+        width: 16px;
+        height: 16px;
+        colorize: root.active ? Theme.accent : root.icon-color;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
+    }
+}

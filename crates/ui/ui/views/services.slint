@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { ServiceRow } from "../models.slint";
-import { CopyablePathRow, DangerButton } from "../components/controls.slint";
+import { CopyablePathRow, DangerButton, IconButton } from "../components/controls.slint";
 import { StatusBadge, StatusHelpers } from "../components/status_badge.slint";
 import { Button, ScrollView } from "std-widgets.slint";
 
@@ -24,6 +24,8 @@ export component ServicesView {
     callback cancel-install();
     callback copy-text(string, string);
 
+    private property <string> expanded-id: "";
+
     VerticalLayout {
         width: 100%;
         height: 100%;
@@ -31,34 +33,27 @@ export component ServicesView {
         padding: Theme.page-padding;
         spacing: Theme.spacing;
 
+        // Minimal page header
         HorizontalLayout {
             spacing: 12px;
             cross-axis-alignment: center;
 
-            VerticalLayout {
+            Text {
+                text: "Services";
+                font-size: Theme.font-page;
+                font-weight: 700;
+                color: Theme.text;
                 horizontal-stretch: 1;
-                spacing: 4px;
-
-                Text {
-                    text: "Services";
-                    font-size: Theme.font-page;
-                    font-weight: 700;
-                    color: Theme.text;
-                }
-                Text {
-                    text: "Manage local Mailpit, PostgreSQL, Nginx, MySQL, and MariaDB instances: detect, install, start, stop, inspect ports, and read logs.";
-                    font-size: Theme.font-sm;
-                    color: Theme.text-muted;
-                    wrap: word-wrap;
-                }
+                vertical-alignment: center;
             }
             if root.services.length > 0 : Button {
-                text: "Add / Detect Service";
+                text: "+ Add Service";
                 primary: true;
                 clicked => { root.open-add-dialog(); }
             }
         }
 
+        // Download / install progress banner
         if root.installing : Rectangle {
             background: Theme.accent-soft;
             border-radius: Theme.radius;
@@ -106,6 +101,7 @@ export component ServicesView {
             }
         }
 
+        // Empty state
         if root.services.length == 0 : Rectangle {
             background: Theme.surface;
             border-radius: Theme.radius;
@@ -123,7 +119,7 @@ export component ServicesView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Use \"Add / Detect Service\" to register an existing Mailpit, PostgreSQL, Nginx, MySQL, or MariaDB installation, or install a managed version when available.";
+                    text: "Add an existing Mailpit, PostgreSQL, Nginx, MySQL, or MariaDB installation, or install a managed version.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
@@ -131,7 +127,7 @@ export component ServicesView {
                 HorizontalLayout {
                     alignment: start;
                     Button {
-                        text: "Add / Detect Service";
+                        text: "+ Add Service";
                         primary: true;
                         clicked => { root.open-add-dialog(); }
                     }
@@ -139,211 +135,353 @@ export component ServicesView {
             }
         }
 
-        if root.services.length > 0 : sv := ScrollView {
+        // Compact tabular services card
+        if root.services.length > 0 : Rectangle {
             vertical-stretch: 1;
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
 
             VerticalLayout {
-                width: sv.visible-width;
-                alignment: start;
-                spacing: 10px;
+                // Table header row
+                Rectangle {
+                    height: 40px;
+                    background: Theme.surface-muted;
 
-                for service in root.services : Rectangle {
-                    background: Theme.surface;
-                    border-radius: Theme.radius;
-                    border-width: 1px;
-                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: "Service";
+                            width: 160px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Version";
+                            width: 72px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Path";
+                            horizontal-stretch: 1;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Status";
+                            width: 96px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Control";
+                            width: 52px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Action";
+                            width: 44px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                sv := ScrollView {
+                    vertical-stretch: 1;
 
                     VerticalLayout {
-                        padding: 16px;
-                        spacing: 8px;
+                        width: sv.visible-width;
+                        alignment: start;
 
-                        HorizontalLayout {
-                            spacing: 8px;
-                            cross-axis-alignment: center;
-
-                            Text {
-                                text: service.name;
-                                font-size: Theme.font-lg;
-                                font-weight: 600;
-                                color: Theme.text;
-                                vertical-alignment: center;
-                            }
-                            StatusBadge {
-                                kind: StatusHelpers.status-kind(service.status);
-                            }
+                        for service in root.services : VerticalLayout {
+                            // Primary compact row
                             Rectangle {
-                                height: 24px;
-                                border-radius: Theme.radius-pill;
-                                background: Theme.neutral-soft;
+                                min-height: 52px;
+                                background: root.expanded-id == service.id ? Theme.surface-muted.with-alpha(0.5) : Theme.surface;
 
                                 HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    alignment: center;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 8px;
+                                    padding-bottom: 8px;
+                                    spacing: 12px;
+                                    cross-axis-alignment: center;
 
+                                    // Service name + source
+                                    VerticalLayout {
+                                        width: 160px;
+                                        spacing: 2px;
+
+                                        Text {
+                                            text: service.name;
+                                            font-size: Theme.font-base;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: (service.source == "managed" ? "Managed" : "External")
+                                                + (service.ports-summary != "" ? " · " + service.ports-summary : "");
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    // Version
                                     Text {
-                                        text: service.source == "managed" ? "Managed" : "External";
-                                        font-size: Theme.font-xs;
+                                        text: service.version;
+                                        width: 72px;
+                                        font-size: Theme.font-sm;
                                         font-weight: 600;
-                                        color: Theme.text-muted;
+                                        color: Theme.accent;
+                                        font-family: "monospace";
+                                        overflow: elide;
                                         vertical-alignment: center;
+                                    }
+
+                                    // Binary path
+                                    Text {
+                                        text: service.binary-path;
+                                        horizontal-stretch: 1;
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+
+                                    // Status pill
+                                    HorizontalLayout {
+                                        width: 96px;
+                                        alignment: start;
+                                        cross-axis-alignment: center;
+
+                                        StatusBadge {
+                                            kind: StatusHelpers.status-kind(service.status);
+                                        }
+                                    }
+
+                                    // Quick Start / Stop toggle
+                                    HorizontalLayout {
+                                        width: 52px;
+                                        alignment: center;
+                                        cross-axis-alignment: center;
+
+                                        if service.can-start : IconButton {
+                                            icon: @image-url("../../../../assets/icons/play.svg");
+                                            label: "Start " + service.name;
+                                            icon-color: Theme.success;
+                                            clicked => { root.start-service(service.id); }
+                                        }
+                                        if !service.can-start : IconButton {
+                                            icon: @image-url("../../../../assets/icons/stop.svg");
+                                            label: "Stop " + service.name;
+                                            icon-color: Theme.danger;
+                                            enabled: service.can-stop;
+                                            clicked => { root.stop-service(service.id); }
+                                        }
+                                    }
+
+                                    // More actions / expand drawer toggle
+                                    HorizontalLayout {
+                                        width: 44px;
+                                        alignment: center;
+                                        cross-axis-alignment: center;
+
+                                        IconButton {
+                                            icon: @image-url("../../../../assets/icons/more.svg");
+                                            label: (root.expanded-id == service.id ? "Hide details for " : "More actions for ") + service.name;
+                                            active: root.expanded-id == service.id;
+                                            clicked => {
+                                                if root.expanded-id == service.id {
+                                                    root.expanded-id = "";
+                                                } else {
+                                                    root.expanded-id = service.id;
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            Text {
-                                text: "v" + service.version;
-                                font-size: Theme.font-xs;
-                                color: Theme.text-muted;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: service.service-type;
-                                font-size: Theme.font-xs;
-                                color: Theme.text-muted;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                            }
-                            if service.pid > 0 : Text {
-                                text: "PID " + service.pid;
-                                font-size: Theme.font-xs;
-                                color: Theme.text-muted;
-                                font-family: "monospace";
-                                vertical-alignment: center;
-                            }
-                        }
 
-                        CopyablePathRow {
-                            label: "Binary";
-                            value: service.binary-path;
-                            copy(label, text) => { root.copy-text(label, text); }
-                        }
-                        CopyablePathRow {
-                            label: "Data";
-                            value: service.data-dir == "" ? "—" : service.data-dir;
-                            copy(label, text) => { root.copy-text(label, text); }
-                        }
-                        if service.config-path != "" : CopyablePathRow {
-                            label: "Config";
-                            value: service.config-path;
-                            copy(label, text) => { root.copy-text(label, text); }
-                        }
-                        if service.ports-summary != "" : Text {
-                            text: "Ports: " + service.ports-summary;
-                            font-size: Theme.font-xs;
-                            color: Theme.text;
-                            wrap: word-wrap;
-                        }
-                        if service.connection-uri != "" : CopyablePathRow {
-                            label: "Connection URI";
-                            value: service.connection-uri;
-                            value-color: Theme.accent;
-                            copy(label, text) => { root.copy-text(label, text); }
-                        }
-                        if service.web-ui-url != "" : CopyablePathRow {
-                            label: "Web UI";
-                            value: service.web-ui-url;
-                            value-color: Theme.accent;
-                            copy(label, text) => { root.copy-text(label, text); }
-                        }
+                            // Always-visible conflict warning if any port conflicts exist
+                            if service.conflict-summary != "" : Rectangle {
+                                background: Theme.warning-soft;
 
-                        if service.conflict-summary != "" : Rectangle {
-                            background: Theme.warning-soft;
-                            border-radius: Theme.radius-sm;
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 8px;
+                                    padding-bottom: 8px;
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
 
-                            VerticalLayout {
-                                padding: 10px;
-                                spacing: 2px;
-
-                                Text {
-                                    text: "Port conflict";
-                                    font-size: Theme.font-xs;
-                                    font-weight: 700;
-                                    color: Theme.warning;
-                                }
-                                Text {
-                                    text: service.conflict-summary;
-                                    font-size: Theme.font-xs;
-                                    color: Theme.warning;
-                                    wrap: word-wrap;
+                                    Text {
+                                        text: "Port conflict: " + service.conflict-summary;
+                                        font-size: Theme.font-xs;
+                                        font-weight: 600;
+                                        color: Theme.warning;
+                                        horizontal-stretch: 1;
+                                        wrap: word-wrap;
+                                    }
+                                    if service.can-edit-ports : Button {
+                                        text: "Edit Ports";
+                                        clicked => {
+                                            root.request-edit(
+                                                service.id,
+                                                service.name,
+                                                service.port1-label,
+                                                service.port1-port,
+                                                service.port2-label,
+                                                service.port2-port,
+                                                service.has-port2
+                                            );
+                                        }
+                                    }
                                 }
                             }
-                        }
 
-                        // Row 1: Primary lifecycle & observability controls
-                        HorizontalLayout {
-                            spacing: 6px;
-                            padding-top: 4px;
-                            alignment: start;
-                            cross-axis-alignment: center;
+                            // Expandable details & secondary actions drawer
+                            if root.expanded-id == service.id : Rectangle {
+                                background: Theme.surface-muted;
 
-                            if service.can-start : Button {
-                                text: "Start";
-                                primary: true;
-                                clicked => { root.start-service(service.id); }
-                            }
-                            if service.can-stop : Button {
-                                text: "Stop";
-                                clicked => { root.stop-service(service.id); }
-                            }
-                            if service.can-restart : Button {
-                                text: "Restart";
-                                clicked => { root.restart-service(service.id); }
-                            }
-                            if service.can-reload : Button {
-                                text: "Reload";
-                                clicked => { root.reload-service(service.id); }
-                            }
-                            Button {
-                                text: "Logs";
-                                clicked => { root.request-logs(service.id); }
-                            }
-                        }
+                                VerticalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 12px;
+                                    padding-bottom: 12px;
+                                    spacing: 8px;
 
-                        // Row 2: Configuration & destructive actions clearly separated
-                        HorizontalLayout {
-                            spacing: 6px;
-                            cross-axis-alignment: center;
+                                    // Secondary actions row
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
 
-                            if service.can-edit-ports : Button {
-                                text: "Edit Ports";
-                                clicked => {
-                                    root.request-edit(
-                                        service.id,
-                                        service.name,
-                                        service.port1-label,
-                                        service.port1-port,
-                                        service.port2-label,
-                                        service.port2-port,
-                                        service.has-port2
-                                    );
+                                        if service.can-restart : Button {
+                                            text: "Restart";
+                                            clicked => { root.restart-service(service.id); }
+                                        }
+                                        if service.can-reload : Button {
+                                            text: "Reload";
+                                            clicked => { root.reload-service(service.id); }
+                                        }
+                                        Button {
+                                            text: "Logs";
+                                            clicked => { root.request-logs(service.id); }
+                                        }
+                                        if service.can-edit-ports : Button {
+                                            text: "Edit Ports";
+                                            clicked => {
+                                                root.request-edit(
+                                                    service.id,
+                                                    service.name,
+                                                    service.port1-label,
+                                                    service.port1-port,
+                                                    service.port2-label,
+                                                    service.port2-port,
+                                                    service.has-port2
+                                                );
+                                            }
+                                        }
+                                        if service.can-open-web-ui : Button {
+                                            text: "Open Web UI";
+                                            clicked => { root.open-web-ui(service.id); }
+                                        }
+
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: transparent;
+                                        }
+
+                                        if service.pid > 0 : Text {
+                                            text: "PID " + service.pid;
+                                            font-size: Theme.font-xs;
+                                            font-family: "monospace";
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        if service.can-force-stop : DangerButton {
+                                            text: "Force Stop";
+                                            clicked => { root.force-stop-service(service.id); }
+                                        }
+                                        DangerButton {
+                                            text: "Remove";
+                                            enabled: service.can-remove;
+                                            clicked => {
+                                                root.request-remove(
+                                                    service.id,
+                                                    service.name,
+                                                    service.service-type,
+                                                    service.source,
+                                                    service.data-dir
+                                                );
+                                            }
+                                        }
+                                    }
+
+                                    // Paths & connection details
+                                    CopyablePathRow {
+                                        label: "Binary";
+                                        value: service.binary-path;
+                                        copy(label, text) => { root.copy-text(label, text); }
+                                    }
+                                    if service.data-dir != "" : CopyablePathRow {
+                                        label: "Data";
+                                        value: service.data-dir;
+                                        copy(label, text) => { root.copy-text(label, text); }
+                                    }
+                                    if service.config-path != "" : CopyablePathRow {
+                                        label: "Config";
+                                        value: service.config-path;
+                                        copy(label, text) => { root.copy-text(label, text); }
+                                    }
+                                    if service.connection-uri != "" : CopyablePathRow {
+                                        label: "Connection URI";
+                                        value: service.connection-uri;
+                                        value-color: Theme.accent;
+                                        copy(label, text) => { root.copy-text(label, text); }
+                                    }
+                                    if service.web-ui-url != "" : CopyablePathRow {
+                                        label: "Web UI";
+                                        value: service.web-ui-url;
+                                        value-color: Theme.accent;
+                                        copy(label, text) => { root.copy-text(label, text); }
+                                    }
                                 }
                             }
-                            if service.can-open-web-ui : Button {
-                                text: "Open Web UI";
-                                clicked => { root.open-web-ui(service.id); }
-                            }
 
+                            // Subtle row separator
                             Rectangle {
-                                horizontal-stretch: 1;
-                                background: transparent;
-                            }
-
-                            if service.can-force-stop : DangerButton {
-                                text: "Force Stop";
-                                clicked => { root.force-stop-service(service.id); }
-                            }
-                            DangerButton {
-                                text: "Remove";
-                                enabled: service.can-remove;
-                                clicked => {
-                                    root.request-remove(
-                                        service.id,
-                                        service.name,
-                                        service.service-type,
-                                        service.source,
-                                        service.data-dir
-                                    );
-                                }
+                                height: 1px;
+                                background: Theme.border;
                             }
                         }
                     }
