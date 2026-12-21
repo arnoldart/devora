@@ -334,13 +334,53 @@ impl<'a> ProcessRepository<'a> {
         raw.into_iter().map(ProcessRow::into_domain).collect()
     }
 
-    pub fn mark_stopped(&self, id: &str, exit_code: Option<i32>) -> Result<bool, DatabaseError> {
+    pub fn find_by_id(&self, id: &str) -> Result<Option<ProcessRecord>, DatabaseError> {
+        let sql = format!("SELECT {PROCESS_COLUMNS} FROM process_records WHERE id = ?1");
+        let row = self
+            .conn
+            .query_row(&sql, [id], ProcessRow::from_row)
+            .optional()?;
+        row.map(ProcessRow::into_domain).transpose()
+    }
+
+    pub fn update_status(&self, id: &str, status: ProcessStatus) -> Result<bool, DatabaseError> {
         let updated = self.conn.execute(
-            "UPDATE process_records
-             SET status = 'stopped', stopped_at = ?1, exit_code = ?2
-             WHERE id = ?3",
-            params![now_rfc3339(), exit_code, id],
+            "UPDATE process_records SET status = ?1 WHERE id = ?2",
+            params![status.as_str(), id],
         )?;
         Ok(updated > 0)
+    }
+
+    pub fn mark_stopped(&self, id: &str, exit_code: Option<i32>) -> Result<bool, DatabaseError> {
+        self.mark_finished(id, ProcessStatus::Stopped, exit_code)
+    }
+
+    /// Mark a process record as finished with an explicit final status and
+    /// exit code, recording `stopped_at`.
+    pub fn mark_finished(
+        &self,
+        id: &str,
+        status: ProcessStatus,
+        exit_code: Option<i32>,
+    ) -> Result<bool, DatabaseError> {
+        let updated = self.conn.execute(
+            "UPDATE process_records
+             SET status = ?1, stopped_at = ?2, exit_code = ?3
+             WHERE id = ?4",
+            params![status.as_str(), now_rfc3339(), exit_code, id],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn delete_by_owner(
+        &self,
+        owner_type: &str,
+        owner_id: &str,
+    ) -> Result<usize, DatabaseError> {
+        let deleted = self.conn.execute(
+            "DELETE FROM process_records WHERE owner_type = ?1 AND owner_id = ?2",
+            params![owner_type, owner_id],
+        )?;
+        Ok(deleted)
     }
 }

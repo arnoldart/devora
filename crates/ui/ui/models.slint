@@ -1,0 +1,58 @@
+export struct ServiceRow {
+    id: string,
+    name: string,
+    service-type: string,
+    source: string,
+    version: string,
+    status: string,
+    binary-path: string,
+    config-path: string,
+    data-dir: string,
+    log-dir: string,
+    ports-summary: string,
+    conflict-summary: string,
+    web-ui-url: string,
+    connection-uri: string,
+    pid: int,
+    port1-label: string,
+    port1-port: int,
+    port2-label: string,
+    port2-port: int,
+    has-port2: bool,
+    can-start: bool,
+    can-stop: bool,
+    can-force-stop: bool,
+    can-restart: bool,
+    can-edit-ports: bool,
+    can-open-web-ui: bool,
+    can-remove: bool,
+}
+
+export struct DetectedRow {
+    service-type: string,
+    name: string,
+    version: string,
+    binary-path: string,
+    source-hint: string,
+    registered: bool,
+}
+
+export struct ManagedOption {
+    service-type: string,
+    name: string,
+    version: string,
+    size-label: string,
+    available: bool,
+    note: string,
+}
+
+export struct PortRow {
+    label: string,
+    host: string,
+    port: int,
+    service-name: string,
+    status: string,
+    owner: string,
+    message: string,
+    in-use: bool,
+}

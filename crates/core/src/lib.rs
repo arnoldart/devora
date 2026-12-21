@@ -1,5 +1,5 @@
 //! Application core: commands, events, and the coordinator that ties the
-//! platform, config, database, and (later) managers together.
+//! platform, config, database, and managers together.
 
 mod app;
 mod command;
@@ -9,4 +9,6 @@ mod event;
 pub use app::AppCore;
 pub use command::AppCommand;
 pub use error::CoreError;
-pub use event::{AppEvent, AppState};
+pub use event::{
+    AppEvent, AppState, DetectedServiceView, ManagedOptionView, PortRowView, ServiceView,
+};

@@ -1,9 +1,11 @@
 use std::error::Error;
+use std::time::Duration;
 
 use devora_config::AppConfig;
-use devora_core::{AppCommand, AppCore, AppEvent, AppState};
+use devora_core::{AppCommand, AppCore, AppEvent, AppState, ServiceView};
+use devora_domain::{ServiceStatus, ServiceType};
 use devora_platform::paths::AppDirectories;
-use devora_ui::{MainWindow, SLINT_VERSION};
+use devora_ui::{DetectedRow, MainWindow, ManagedOption, PortRow, ServiceRow, SLINT_VERSION};
 use slint::ComponentHandle;
 use tokio::sync::mpsc;
 
@@ -36,18 +38,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let (command_tx, mut command_rx) = mpsc::unbounded_channel::<AppCommand>();
 
-    {
-        let command_tx = command_tx.clone();
-        ui.on_open_logs_folder(move || {
-            let _ = command_tx.send(AppCommand::OpenLogsFolder);
-        });
-    }
-    {
-        let command_tx = command_tx.clone();
-        ui.on_open_data_folder(move || {
-            let _ = command_tx.send(AppCommand::OpenDataFolder);
-        });
-    }
+    register_callbacks(&ui, &command_tx);
 
     let ui_weak = ui.as_weak();
     std::thread::Builder::new()
@@ -65,8 +56,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
 
             runtime.block_on(async move {
-                while let Some(command) = command_rx.recv().await {
-                    let events = core.handle_command(command);
+                let mut ticker = tokio::time::interval(Duration::from_millis(250));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    let events = tokio::select! {
+                        command = command_rx.recv() => match command {
+                            Some(command) => core.handle_command(command).await,
+                            None => break,
+                        },
+                        _ = ticker.tick() => core.tick(),
+                    };
                     for event in events {
                         forward_event(&ui_weak, event);
                     }
@@ -81,6 +80,148 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     slint::run_event_loop()?;
     Ok(())
+}
+
+fn register_callbacks(ui: &MainWindow, command_tx: &mpsc::UnboundedSender<AppCommand>) {
+    let command_tx = command_tx.clone();
+    let send = move |command: AppCommand| {
+        let _ = command_tx.send(command);
+    };
+
+    {
+        let send = send.clone();
+        ui.on_open_logs_folder(move || send(AppCommand::OpenLogsFolder));
+    }
+    {
+        let send = send.clone();
+        ui.on_open_data_folder(move || send(AppCommand::OpenDataFolder));
+    }
+    {
+        let send = send.clone();
+        ui.on_scan_services(move || send(AppCommand::ScanServices));
+    }
+    {
+        let send = send.clone();
+        ui.on_register_service(move |service_type, binary_path| {
+            if let Some(service_type) = ServiceType::parse(&service_type) {
+                send(AppCommand::RegisterDetectedService {
+                    service_type,
+                    binary_path: binary_path.to_string(),
+                });
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_install_managed(move |service_type, version| {
+            if let Some(service_type) = ServiceType::parse(&service_type) {
+                send(AppCommand::InstallManagedService {
+                    service_type,
+                    version: version.to_string(),
+                });
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_cancel_install(move || send(AppCommand::CancelInstall));
+    }
+    {
+        let send = send.clone();
+        ui.on_start_service(move |id| {
+            send(AppCommand::StartService { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_stop_service(move |id| {
+            send(AppCommand::StopService { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_force_stop_service(move |id| {
+            send(AppCommand::ForceStopService { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_restart_service(move |id| {
+            send(AppCommand::RestartService { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_read_service_logs(move |id| {
+            send(AppCommand::ReadServiceLogs { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_copy_service_logs(move |id| {
+            send(AppCommand::CopyServiceLogs { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_open_service_log_folder(move |id| {
+            send(AppCommand::OpenServiceLogFolder { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_update_service_ports(move |id, port1, port2, has_port2| {
+            if !is_valid_port(port1) || (has_port2 && !is_valid_port(port2)) {
+                return;
+            }
+            send(AppCommand::UpdateServicePorts {
+                id: id.to_string(),
+                port1: port1 as u16,
+                port2: if has_port2 { Some(port2 as u16) } else { None },
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_remove_service(move |id, delete_data| {
+            send(AppCommand::RemoveService {
+                id: id.to_string(),
+                delete_data,
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_open_web_ui(move |id| {
+            send(AppCommand::OpenWebUi { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_check_port(move |text| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            match text.trim().parse::<u16>() {
+                Ok(port) if port > 0 => {
+                    send(AppCommand::CheckPort { port });
+                }
+                _ => {
+                    ui.set_custom_port_message("Enter a port number between 1 and 65535".into());
+                    ui.set_custom_port_ok(false);
+                }
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_refresh_ports(move || send(AppCommand::RefreshPorts));
+    }
+}
+
+fn is_valid_port(port: i32) -> bool {
+    (1..=65535).contains(&port)
 }
 
 fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
@@ -99,6 +240,49 @@ fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_error_message(message.into());
+                    ui.set_notice_message("".into());
+                    clear_install_progress(&ui);
+                }
+            });
+        }
+        AppEvent::NoticeOccurred { message } => {
+            tracing::info!(%message, "Notice");
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_notice_message(message.into());
+                    ui.set_error_message("".into());
+                    clear_install_progress(&ui);
+                }
+            });
+        }
+        AppEvent::LogsUpdated {
+            service_id,
+            service_name,
+            stdout,
+            stderr,
+            log_dir,
+        } => {
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    if ui.get_log_service_id().as_str() == service_id {
+                        ui.set_log_service_name(service_name.into());
+                        ui.set_log_stdout(stdout.into());
+                        ui.set_log_stderr(stderr.into());
+                        ui.set_log_dir(log_dir.into());
+                    }
+                }
+            });
+        }
+        AppEvent::PortChecked {
+            available, message, ..
+        } => {
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_custom_port_message(message.into());
+                    ui.set_custom_port_ok(available);
                 }
             });
         }
@@ -108,7 +292,57 @@ fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
             total,
         } => {
             tracing::debug!(%operation, current, total = ?total, "Operation progress");
+            let detail = format_progress_detail(current, total);
+            let fraction = match total {
+                Some(total) if total > 0 => (current as f32 / total as f32).clamp(0.0, 1.0),
+                _ => 0.0,
+            };
+            let ui_weak = ui_weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_installing(true);
+                    ui.set_install_label(operation.into());
+                    ui.set_install_progress(fraction);
+                    ui.set_install_detail(detail.into());
+                }
+            });
         }
+    }
+}
+
+fn clear_install_progress(ui: &MainWindow) {
+    if ui.get_installing() {
+        ui.set_installing(false);
+        ui.set_install_label("".into());
+        ui.set_install_progress(0.0);
+        ui.set_install_detail("".into());
+    }
+}
+
+fn format_progress_detail(current: u64, total: Option<u64>) -> String {
+    match total {
+        Some(total) if total > 0 => {
+            let percent = (current as f64 / total as f64 * 100.0).clamp(0.0, 100.0);
+            format!(
+                "{} / {} ({:.0}%)",
+                format_bytes(current),
+                format_bytes(total),
+                percent
+            )
+        }
+        _ => format!("{} downloaded", format_bytes(current)),
+    }
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    let value = bytes as f64;
+    if value < KIB {
+        format!("{bytes} B")
+    } else if value < KIB * KIB {
+        format!("{:.1} KB", value / KIB)
+    } else {
+        format!("{:.1} MB", value / (KIB * KIB))
     }
 }
 
@@ -122,4 +356,109 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
     ui.set_config_dir(state.config_dir.display().to_string().into());
     ui.set_services_total(state.service_total as i32);
     ui.set_services_running(state.service_running as i32);
+
+    let services: Vec<ServiceRow> = state.services.iter().map(service_row).collect();
+    ui.set_services(slint::ModelRc::new(slint::VecModel::from(services)));
+
+    let detected: Vec<DetectedRow> = state
+        .detected_services
+        .iter()
+        .map(|detected| DetectedRow {
+            service_type: detected.service_type.as_str().into(),
+            name: detected.name.as_str().into(),
+            version: detected.version.as_str().into(),
+            binary_path: detected.binary_path.as_str().into(),
+            source_hint: detected.source_hint.as_str().into(),
+            registered: detected.registered,
+        })
+        .collect();
+    ui.set_detected_services(slint::ModelRc::new(slint::VecModel::from(detected)));
+
+    let managed: Vec<ManagedOption> = state
+        .managed_options
+        .iter()
+        .map(|option| ManagedOption {
+            service_type: option.service_type.as_str().into(),
+            name: option.name.as_str().into(),
+            version: option.version.as_str().into(),
+            size_label: option
+                .size_bytes
+                .map(format_bytes)
+                .unwrap_or_default()
+                .into(),
+            available: option.available,
+            note: option.note.as_str().into(),
+        })
+        .collect();
+    ui.set_managed_options(slint::ModelRc::new(slint::VecModel::from(managed)));
+
+    let ports: Vec<PortRow> = state
+        .port_rows
+        .iter()
+        .map(|row| PortRow {
+            label: row.label.as_str().into(),
+            host: row.host.as_str().into(),
+            port: row.port as i32,
+            service_name: row.service_name.as_str().into(),
+            status: row.status.as_str().into(),
+            owner: row.owner.as_str().into(),
+            message: row.message.as_str().into(),
+            in_use: row.in_use,
+        })
+        .collect();
+    ui.set_port_rows(slint::ModelRc::new(slint::VecModel::from(ports)));
+}
+
+fn service_row(service: &ServiceView) -> ServiceRow {
+    let status = service.status;
+    let has_pid = service.pid.is_some();
+    let is_active = matches!(
+        status,
+        ServiceStatus::Running | ServiceStatus::Starting | ServiceStatus::Stopping
+    );
+    let running_or_failed = matches!(status, ServiceStatus::Running | ServiceStatus::Failed);
+
+    let ports_summary = service
+        .ports
+        .iter()
+        .map(|port| format!("{} {}:{}", port.label, port.host, port.port))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let port1 = service.ports.first();
+    let port2 = service.ports.get(1);
+
+    ServiceRow {
+        id: service.id.as_str().into(),
+        name: service.name.as_str().into(),
+        service_type: service.service_type.as_str().into(),
+        source: service.source.as_str().into(),
+        version: service.version.as_str().into(),
+        status: status.as_str().into(),
+        binary_path: service.binary_path.as_str().into(),
+        config_path: service.config_path.as_str().into(),
+        data_dir: service.data_dir.as_str().into(),
+        log_dir: service.log_dir.as_str().into(),
+        ports_summary: ports_summary.into(),
+        conflict_summary: service.conflicts.join("\n").into(),
+        web_ui_url: service.web_ui_url.as_str().into(),
+        connection_uri: service.connection_uri.as_str().into(),
+        pid: service.pid.unwrap_or(0) as i32,
+        port1_label: port1.map(|port| port.label.as_str()).unwrap_or("").into(),
+        port1_port: port1.map(|port| port.port as i32).unwrap_or(0),
+        port2_label: port2.map(|port| port.label.as_str()).unwrap_or("").into(),
+        port2_port: port2.map(|port| port.port as i32).unwrap_or(0),
+        has_port2: port2.is_some(),
+        can_start: matches!(
+            status,
+            ServiceStatus::Stopped | ServiceStatus::Failed | ServiceStatus::Unknown
+        ) && !has_pid,
+        can_stop: has_pid && matches!(status, ServiceStatus::Running | ServiceStatus::Failed)
+            || status == ServiceStatus::Starting,
+        can_force_stop: has_pid && running_or_failed || status == ServiceStatus::Starting,
+        can_restart: matches!(status, ServiceStatus::Running | ServiceStatus::Failed),
+        can_edit_ports: !is_active && !service.ports.is_empty(),
+        can_open_web_ui: status == ServiceStatus::Running && !service.web_ui_url.is_empty(),
+        can_remove: !has_pid,
+    }
 }

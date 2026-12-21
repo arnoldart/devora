@@ -1,0 +1,536 @@
+import { Theme } from "../theme.slint";
+import { DetectedRow, ManagedOption } from "../models.slint";
+import { Button, CheckBox, ScrollView, SpinBox } from "std-widgets.slint";
+
+export component AddServiceDialog {
+    in property <[DetectedRow]> detected;
+    in property <[ManagedOption]> managed;
+    in property <bool> downloading: false;
+    in property <string> progress-label: "";
+    in property <float> progress-fraction: 0.0;
+    in property <string> progress-detail: "";
+
+    callback close();
+    callback scan();
+    callback register(string, string);
+    callback install(string, string);
+    callback cancel-install();
+
+    private property <int> tab: 0;
+
+    width: 720px;
+    height: 520px;
+
+    Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: "Add / Detect Service";
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Close";
+                    enabled: !root.downloading;
+                    clicked => { root.close(); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Detect Installed";
+                    clicked => { root.tab = 0; root.scan(); }
+                }
+                Button {
+                    text: "Install Managed";
+                    clicked => { root.tab = 1; }
+                }
+            }
+
+            if root.downloading : Rectangle {
+                background: Theme.accent-soft;
+                border-radius: 6px;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+
+                    Text {
+                        text: root.progress-label;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Rectangle {
+                        height: 8px;
+                        background: Theme.border;
+                        border-radius: 4px;
+
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            height: parent.height;
+                            width: parent.width * root.progress-fraction;
+                            background: Theme.accent;
+                            border-radius: 4px;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.progress-detail;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            text: "Cancel Download";
+                            clicked => { root.cancel-install(); }
+                        }
+                    }
+                }
+            }
+
+            if root.tab == 0 : VerticalLayout {
+                spacing: 8px;
+                horizontal-stretch: 1;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Installed services detected on this machine (read-only scan).";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                    Button {
+                        text: "Scan Again";
+                        enabled: !root.downloading;
+                        clicked => { root.scan(); }
+                    }
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        spacing: 8px;
+
+                        if root.detected.length == 0 : Text {
+                            text: "No Mailpit or PostgreSQL installation found in PATH or common locations.";
+                            font-size: 13px;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+
+                        for item in root.detected : Rectangle {
+                            background: Theme.surface-muted;
+                            border-radius: 6px;
+
+                            HorizontalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: item.name + " · " + item.source-hint;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: item.binary-path;
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                                if item.registered : Text {
+                                    text: "Registered";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.success;
+                                }
+                                if !item.registered : Button {
+                                    text: "Register";
+                                    enabled: !root.downloading;
+                                    clicked => { root.register(item.service-type, item.binary-path); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.tab == 1 : VerticalLayout {
+                spacing: 8px;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Managed versions are downloaded over HTTPS, verified with SHA-256, and extracted safely into Devora's services directory.";
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        spacing: 8px;
+
+                        for option in root.managed : Rectangle {
+                            background: Theme.surface-muted;
+                            border-radius: 6px;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 4px;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+
+                                        Text {
+                                            text: option.available ? option.name + " " + option.version : option.name;
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                        }
+                                        if option.available : Text {
+                                            text: "Archive size: " + option.size-label;
+                                            font-size: 11px;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                    if option.available : Button {
+                                        text: "Install";
+                                        enabled: !root.downloading;
+                                        clicked => { root.install(option.service-type, option.version); }
+                                    }
+                                    if !option.available : Text {
+                                        text: "Not available";
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                                if option.note != "" : Text {
+                                    text: option.note;
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LogViewerPanel {
+    in property <string> service-name: "";
+    in property <string> log-dir: "";
+    in property <string> stdout-text: "";
+    in property <string> stderr-text: "";
+
+    callback close();
+    callback refresh();
+    callback copy();
+    callback open-folder();
+
+    width: 860px;
+    height: 600px;
+
+    Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: root.service-name == "" ? "Service Logs" : "Logs — " + root.service-name;
+                    font-size: 18px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Refresh";
+                    clicked => { root.refresh(); }
+                }
+                Button {
+                    text: "Copy";
+                    clicked => { root.copy(); }
+                }
+                Button {
+                    text: "Open Logs Folder";
+                    clicked => { root.open-folder(); }
+                }
+                Button {
+                    text: "Close";
+                    clicked => { root.close(); }
+                }
+            }
+
+            Text {
+                text: root.log-dir;
+                font-size: 11px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: "STDOUT";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.stdout-text == "" ? "(no stdout output yet)" : root.stdout-text;
+                        font-family: "monospace";
+                        font-size: 12px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "STDERR";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.stderr-text == "" ? "(no stderr output yet)" : root.stderr-text;
+                        font-family: "monospace";
+                        font-size: 12px;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component EditPortsDialog {
+    in property <string> service-name: "";
+    in property <string> port1-label: "";
+    in property <int> port1: 0;
+    in property <string> port2-label: "";
+    in property <int> port2: 0;
+    in property <bool> has-port2: false;
+
+    callback close();
+    callback save(int, int);
+
+    in-out property <int> port1-value: root.port1;
+    in-out property <int> port2-value: root.port2;
+
+    width: 460px;
+    height: 300px;
+
+    Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            Text {
+                text: "Edit Ports — " + root.service-name;
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: "Ports can only be changed while the service is stopped. New ports take effect on the next start.";
+                font-size: 12px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: root.port1-label;
+                    width: 110px;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                SpinBox {
+                    minimum: 1;
+                    maximum: 65535;
+                    value <=> root.port1-value;
+                }
+            }
+
+            if root.has-port2 : HorizontalLayout {
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: root.port2-label;
+                    width: 110px;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                SpinBox {
+                    minimum: 1;
+                    maximum: 65535;
+                    value <=> root.port2-value;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+                Button {
+                    text: "Cancel";
+                    clicked => { root.close(); }
+                }
+                Button {
+                    text: "Save Ports";
+                    clicked => { root.save(root.port1-value, root.port2-value); }
+                }
+            }
+        }
+    }
+}
+
+export component ConfirmRemoveDialog {
+    in property <string> service-name: "";
+    in property <string> source: "";
+    in property <string> data-dir: "";
+    in property <bool> has-data-dir: false;
+
+    callback cancel();
+    callback confirm(bool);
+
+    in-out property <bool> delete-data: false;
+
+    width: 540px;
+    height: 320px;
+
+    Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            Text {
+                text: "Remove " + root.service-name + "?";
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            Text {
+                text: root.source == "managed"
+                    ? "This removes the Devora service instance and its managed binary folder (if not used by another instance). External binaries are never touched."
+                    : "This removes the Devora service instance only. The external binary on your system is never deleted.";
+                font-size: 13px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            if root.has-data-dir : CheckBox {
+                text: "Also delete this instance's data directory (pgdata / mailpit.db)";
+                checked <=> root.delete-data;
+            }
+            if root.has-data-dir : Text {
+                text: root.data-dir;
+                font-size: 11px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+            Text {
+                text: "Without the checkbox, the data directory and logs are kept.";
+                font-size: 12px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+                Button {
+                    text: "Cancel";
+                    clicked => { root.cancel(); }
+                }
+                Button {
+                    text: "Remove Service";
+                    clicked => { root.confirm(root.delete-data); }
+                }
+            }
+        }
+    }
+}

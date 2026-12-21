@@ -9,8 +9,13 @@ chrono = { workspace = true }
 devora-config = { workspace = true }
 devora-database = { workspace = true }
 devora-domain = { workspace = true }
+devora-downloader = { workspace = true }
+devora-network-manager = { workspace = true }
 devora-platform = { workspace = true }
+devora-process-manager = { workspace = true }
+devora-service-manager = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

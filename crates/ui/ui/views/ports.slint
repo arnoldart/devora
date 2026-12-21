@@ -1,20 +1,45 @@
 import { Theme } from "../theme.slint";
+import { PortRow } from "../models.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 
 export component PortsView {
+    in property <[PortRow]> ports;
+    in property <string> custom-port-message: "";
+    in property <bool> custom-port-ok: false;
+
+    callback check-port(string);
+    callback refresh-ports();
+
+    in-out property <string> custom-port-input: "";
+
     VerticalLayout {
         padding: Theme.page-padding;
         spacing: 12px;
 
-        Text {
-            text: "Ports";
-            font-size: 24px;
-            font-weight: 700;
-            color: Theme.text;
-        }
-        Text {
-            text: "Inspect port usage and catch conflicts before starting a service.";
-            font-size: 13px;
-            color: Theme.text-muted;
+        HorizontalLayout {
+            spacing: 8px;
+            cross-axis-alignment: center;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Ports";
+                    font-size: 24px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Inspect ports configured by Devora services and check custom ports before starting a service.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                }
+            }
+            Button {
+                text: "Refresh";
+                clicked => { root.refresh-ports(); }
+            }
         }
 
         Rectangle {
@@ -24,20 +49,116 @@ export component PortsView {
             border-color: Theme.border;
 
             VerticalLayout {
-                padding: 20px;
-                spacing: 12px;
+                padding: 16px;
+                spacing: 10px;
 
                 Text {
-                    text: "Port Inspector arrives in Tahap 1";
+                    text: "Check a custom port";
                     font-size: 14px;
                     font-weight: 600;
                     color: Theme.text;
                 }
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    LineEdit {
+                        text <=> root.custom-port-input;
+                        placeholder-text: "e.g. 5433";
+                        input-type: number;
+                        width: 180px;
+                    }
+                    Button {
+                        text: "Check Port";
+                        clicked => { root.check-port(root.custom-port-input); }
+                    }
+                }
+                if root.custom-port-message != "" : Text {
+                    text: root.custom-port-message;
+                    font-size: 13px;
+                    color: root.custom-port-ok ? Theme.success : Theme.danger;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
                 Text {
-                    text: "Check whether a port is available, see which process owns it when the OS allows it, and get clear conflict messages before a service starts.";
+                    text: "Configured service ports";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+
+                if root.ports.length == 0 : Text {
+                    text: "No services registered yet. Add a service to see its configured ports here.";
                     font-size: 13px;
                     color: Theme.text-muted;
                     wrap: word-wrap;
+                }
+
+                if root.ports.length > 0 : ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        spacing: 8px;
+
+                        for port in root.ports : Rectangle {
+                            background: Theme.surface-muted;
+                            border-radius: 6px;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 4px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+
+                                    Text {
+                                        text: port.label + " — " + port.host + ":" + port.port;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: port.service-name;
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text {
+                                        text: port.status;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: port.status == "Conflict" ? Theme.danger : Theme.success;
+                                    }
+                                }
+                                Text {
+                                    text: "Owner: " + port.owner;
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                }
+                                if port.message != "" : Text {
+                                    text: port.message;
+                                    font-size: 12px;
+                                    color: Theme.danger;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

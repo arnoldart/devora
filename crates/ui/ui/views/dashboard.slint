@@ -1,5 +1,7 @@
 import { Theme } from "../theme.slint";
+import { ServiceRow } from "../models.slint";
 import { StatusBadge, StatusKind } from "../components/status_badge.slint";
+import { Button, ScrollView } from "std-widgets.slint";
 
 component MetricCard inherits Rectangle {
     in property <string> title;
@@ -45,6 +47,32 @@ export component DashboardView {
     in property <string> app-version: "";
     in property <int> services-total: 0;
     in property <int> services-running: 0;
+    in property <[ServiceRow]> services;
+
+    callback start-service(string);
+    callback stop-service(string);
+    callback restart-service(string);
+    callback open-web-ui(string);
+    callback open-services();
+
+    pure function status-kind(status: string) -> StatusKind {
+        if status == "running" {
+            return StatusKind.running;
+        }
+        if status == "starting" {
+            return StatusKind.starting;
+        }
+        if status == "stopping" {
+            return StatusKind.stopping;
+        }
+        if status == "failed" {
+            return StatusKind.failed;
+        }
+        if status == "stopped" {
+            return StatusKind.stopped;
+        }
+        return StatusKind.unknown;
+    }
 
     VerticalLayout {
         padding: Theme.page-padding;
@@ -120,34 +148,95 @@ export component DashboardView {
             border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border;
+            vertical-stretch: 1;
 
             VerticalLayout {
                 padding: 16px;
-                spacing: 8px;
+                spacing: 10px;
 
-                Text {
-                    text: "Getting started";
-                    font-size: 15px;
-                    font-weight: 600;
-                    color: Theme.text;
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Quick Services";
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Open Services";
+                        clicked => { root.open-services(); }
+                    }
                 }
-                Text {
-                    text: "1. Open Services to manage Mailpit and PostgreSQL (available in Tahap 1).";
-                    font-size: 13px;
-                    color: Theme.text-muted;
-                    wrap: word-wrap;
+
+                if root.services.length == 0 : VerticalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: "No services registered yet. Add Mailpit or PostgreSQL from the Services page to get quick Start / Stop controls here.";
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        Button {
+                            text: "Go to Services";
+                            clicked => { root.open-services(); }
+                        }
+                    }
                 }
-                Text {
-                    text: "2. Open Runtimes to detect and install PHP and Node.js (available in Tahap 2).";
-                    font-size: 13px;
-                    color: Theme.text-muted;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: "3. Open Projects to register a project and pin its runtime (available in Tahap 3).";
-                    font-size: 13px;
-                    color: Theme.text-muted;
-                    wrap: word-wrap;
+
+                if root.services.length > 0 : ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        spacing: 8px;
+
+                        for service in root.services : Rectangle {
+                            background: Theme.surface-muted;
+                            border-radius: 6px;
+
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: service.name;
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                }
+                                StatusBadge {
+                                    kind: status-kind(service.status);
+                                }
+                                Text {
+                                    text: service.source == "managed" ? "Managed" : "External";
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    horizontal-stretch: 1;
+                                }
+                                if service.can-start : Button {
+                                    text: "Start";
+                                    clicked => { root.start-service(service.id); }
+                                }
+                                if service.can-stop : Button {
+                                    text: "Stop";
+                                    clicked => { root.stop-service(service.id); }
+                                }
+                                if service.can-restart : Button {
+                                    text: "Restart";
+                                    clicked => { root.restart-service(service.id); }
+                                }
+                                if service.can-open-web-ui : Button {
+                                    text: "Web UI";
+                                    clicked => { root.open-web-ui(service.id); }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

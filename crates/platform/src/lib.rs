@@ -2,10 +2,12 @@
 //! helpers that differ between Windows, macOS, and Linux.
 
 pub mod paths;
+pub mod process;
 
 use devora_domain::{Arch, OsKind, PlatformInfo};
 
 pub use paths::AppDirectories;
+pub use process::{ProcessMatch, ProcessSignal};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformError {
@@ -30,6 +32,25 @@ pub enum PlatformError {
         path: std::path::PathBuf,
         status: std::process::ExitStatus,
     },
+    #[error("failed to open URL {url}: {source}")]
+    OpenUrl {
+        url: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("URL opener exited with status {status} while opening {url}")]
+    OpenUrlFailed {
+        url: String,
+        status: std::process::ExitStatus,
+    },
+    #[error("failed to send signal to PID {pid}: {source}")]
+    Signal {
+        pid: u32,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("failed to copy text to the clipboard: {0}")]
+    Clipboard(std::io::Error),
 }
 
 /// Detect the running OS, architecture, and OS version.
@@ -139,6 +160,89 @@ pub fn open_in_file_manager(path: &std::path::Path) -> Result<(), PlatformError>
         });
     }
     Ok(())
+}
+
+/// Open an HTTP(S) URL in the user's default browser.
+pub fn open_url(url: &str) -> Result<(), PlatformError> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg(url);
+        command
+    };
+
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url]);
+        command
+    };
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        command
+    };
+
+    let status = command.status().map_err(|source| PlatformError::OpenUrl {
+        url: url.to_string(),
+        source,
+    })?;
+    if !status.success() {
+        return Err(PlatformError::OpenUrlFailed {
+            url: url.to_string(),
+            status,
+        });
+    }
+    Ok(())
+}
+
+/// Copy plain text to the system clipboard using the OS clipboard utility.
+pub fn copy_to_clipboard(text: &str) -> Result<(), PlatformError> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    #[cfg(target_os = "macos")]
+    let (program, args): (&str, &[&str]) = ("pbcopy", &[]);
+
+    #[cfg(target_os = "windows")]
+    let (program, args): (&str, &[&str]) = ("clip", &[]);
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let (program, args): (&str, &[&str]) = {
+        if std::process::Command::new("wl-copy")
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+        {
+            ("wl-copy", &[])
+        } else {
+            ("xclip", &["-selection", "clipboard"])
+        }
+    };
+
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(PlatformError::Clipboard)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(text.as_bytes())
+            .map_err(PlatformError::Clipboard)?;
+    }
+    let status = child.wait().map_err(PlatformError::Clipboard)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(PlatformError::Clipboard(std::io::Error::other(format!(
+            "clipboard utility exited with status {status}"
+        ))))
+    }
 }
 
 #[cfg(test)]

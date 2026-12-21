@@ -1,0 +1,8 @@
+id = "postgresql"
+name = "PostgreSQL"
+description = "Relational database server managed as an isolated local instance."
+license = "PostgreSQL"
+
+managed_install_note = "Managed install is not offered in Tahap 1: there is no clean, stable official portable archive for every OS and architecture. Devora detects existing local installations (Homebrew, Postgres.app, Linux packages, Windows installer) and runs isolated data directories without modifying them."
+
+versions = []

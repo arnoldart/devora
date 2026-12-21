@@ -2,12 +2,17 @@
 resolver = "2"
 members = [
     "apps/desktop",
+    "crates/archive",
     "crates/config",
     "crates/core",
     "crates/database",
     "crates/domain",
+    "crates/downloader",
     "crates/logging",
+    "crates/network-manager",
     "crates/platform",
+    "crates/process-manager",
+    "crates/service-manager",
     "crates/ui",
 ]
 
@@ -18,26 +23,43 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 # Internal crates
+devora-archive = { path = "crates/archive" }
 devora-config = { path = "crates/config" }
 devora-core = { path = "crates/core" }
 devora-database = { path = "crates/database" }
 devora-domain = { path = "crates/domain" }
+devora-downloader = { path = "crates/downloader" }
 devora-logging = { path = "crates/logging" }
+devora-network-manager = { path = "crates/network-manager" }
 devora-platform = { path = "crates/platform" }
+devora-process-manager = { path = "crates/process-manager" }
+devora-service-manager = { path = "crates/service-manager" }
 devora-ui = { path = "crates/ui" }
 
 # External crates
+bytes = "1.12.2"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 directories = "6.0.0"
+flate2 = "1.1.11"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+hex = "0.4.3"
+libc = "0.2.192"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.10.9"
 slint = "1.19.1"
 slint-build = "1.19.1"
+tar = "0.4.47"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "process", "time", "sync", "fs", "io-util"] }
+tokio = { version = "1.54.2", default-features = false, features = ["rt-multi-thread", "macros", "process", "time", "sync", "fs", "io-util"] }
 toml = "1.2.3"
 tracing = "0.1.45"
 tracing-appender = "0.2.6"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt", "registry"] }
+url = "2.5.9"
+webpki-roots = "1.0.12"
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
