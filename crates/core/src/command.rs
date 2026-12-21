@@ -1,4 +1,4 @@
-use devora_domain::ServiceType;
+use devora_domain::{RuntimeType, ServiceType};
 
 /// Commands sent from the UI to the core layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +61,30 @@ pub enum AppCommand {
         port: u16,
     },
     RefreshPorts,
+
+    // Tahap 2: services
+    ReloadService {
+        id: String,
+    },
+
+    // Tahap 2: runtimes
+    ScanRuntimes,
+    RegisterDetectedRuntime {
+        runtime_type: RuntimeType,
+        executable_path: String,
+    },
+    InstallManagedRuntime {
+        runtime_type: RuntimeType,
+        version: String,
+    },
+    SetDefaultRuntime {
+        id: String,
+    },
+    RemoveRuntime {
+        id: String,
+        confirmed: bool,
+    },
+    RefreshRuntimes,
 }
 
 impl AppCommand {
@@ -86,6 +110,13 @@ impl AppCommand {
             Self::OpenWebUi { .. } => "open_web_ui",
             Self::CheckPort { .. } => "check_port",
             Self::RefreshPorts => "refresh_ports",
+            Self::ReloadService { .. } => "reload_service",
+            Self::ScanRuntimes => "scan_runtimes",
+            Self::RegisterDetectedRuntime { .. } => "register_detected_runtime",
+            Self::InstallManagedRuntime { .. } => "install_managed_runtime",
+            Self::SetDefaultRuntime { .. } => "set_default_runtime",
+            Self::RemoveRuntime { .. } => "remove_runtime",
+            Self::RefreshRuntimes => "refresh_runtimes",
         }
     }
 }

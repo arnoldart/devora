@@ -1025,6 +1025,7 @@ dependencies = [
  "devora-network-manager",
  "devora-platform",
  "devora-process-manager",
+ "devora-runtime-manager",
  "devora-service-manager",
  "tempfile",
  "thiserror 2.0.21",
@@ -1127,6 +1128,23 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "devora-runtime-manager"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "devora-archive",
+ "devora-domain",
+ "devora-downloader",
+ "devora-platform",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
  "tracing",
 ]
 

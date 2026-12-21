@@ -15,6 +15,7 @@ export component ServicesView {
     callback stop-service(string);
     callback force-stop-service(string);
     callback restart-service(string);
+    callback reload-service(string);
     callback request-logs(string);
     callback request-edit(string, string, string, int, string, int, bool);
     callback request-remove(string, string, string, string);
@@ -59,7 +60,7 @@ export component ServicesView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Manage local Mailpit and PostgreSQL instances: detect, install, start, stop, inspect ports, and read logs.";
+                    text: "Manage local Mailpit, PostgreSQL, Nginx, MySQL, and MariaDB instances: detect, install, start, stop, inspect ports, and read logs.";
                     font-size: 13px;
                     color: Theme.text-muted;
                 }
@@ -133,7 +134,7 @@ export component ServicesView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Use \"Add / Detect Service\" to register an existing Mailpit or PostgreSQL installation, or install a managed version of Mailpit.";
+                    text: "Use \"Add / Detect Service\" to register an existing Mailpit, PostgreSQL, Nginx, MySQL, or MariaDB installation, or install a managed version when available.";
                     font-size: 13px;
                     color: Theme.text-muted;
                     wrap: word-wrap;
@@ -289,6 +290,10 @@ export component ServicesView {
                             if service.can-restart : Button {
                                 text: "Restart";
                                 clicked => { root.restart-service(service.id); }
+                            }
+                            if service.can-reload : Button {
+                                text: "Reload";
+                                clicked => { root.reload-service(service.id); }
                             }
                             Button {
                                 text: "Logs";

@@ -1,0 +1,96 @@
+id = "nodejs"
+name = "Node.js"
+description = "JavaScript runtime distributed by the Node.js project (nodejs.org/dist)."
+managed_install_note = "Managed versions are downloaded from nodejs.org/dist and verified against the official SHASUMS256.txt checksum list before extraction."
+
+[[versions]]
+version = "24.24.0"
+checksums_url = "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt"
+
+[versions.artifacts.macos-aarch64]
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz"
+sha256 = "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 53188409
+
+[versions.artifacts.macos-x86_64]
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz"
+sha256 = "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 54598457
+
+[versions.artifacts.linux-aarch64]
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz"
+sha256 = "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 58151492
+
+[versions.artifacts.linux-x86_64]
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"
+sha256 = "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 58536341
+
+[versions.artifacts.windows-aarch64]
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-arm64.zip"
+sha256 = "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f"
+archive = "zip"
+binary = "node.exe"
+size_bytes = 33985219
+
+[versions.artifacts.windows-x86_64]
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip"
+sha256 = "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+archive = "zip"
+binary = "node.exe"
+size_bytes = 37858374
+
+[[versions]]
+version = "22.24.0"
+checksums_url = "https://nodejs.org/dist/v22.24.0/SHASUMS256.txt"
+
+[versions.artifacts.macos-aarch64]
+url = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz"
+sha256 = "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 50034294
+
+[versions.artifacts.macos-x86_64]
+url = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-x64.tar.gz"
+sha256 = "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 51311203
+
+[versions.artifacts.linux-aarch64]
+url = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.gz"
+sha256 = "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 56725471
+
+[versions.artifacts.linux-x86_64]
+url = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz"
+sha256 = "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463"
+archive = "tar.gz"
+binary = "bin/node"
+size_bytes = 56917695
+
+[versions.artifacts.windows-aarch64]
+url = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-arm64.zip"
+sha256 = "05f458a6f16a9f035b1ee8e007416892b081fc3e3ce89f8f60feba99a8efae61"
+archive = "zip"
+binary = "node.exe"
+size_bytes = 31377385
+
+[versions.artifacts.windows-x86_64]
+url = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip"
+sha256 = "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366"
+archive = "zip"
+binary = "node.exe"
+size_bytes = 35732120

@@ -1,8 +1,8 @@
 use devora_config::AppConfig;
 use devora_core::{AppCommand, AppCore, AppEvent};
 use devora_domain::{
-    Arch, InstallSource, OsKind, PlatformInfo, PortProtocol, ServiceInstance, ServicePort,
-    ServiceStatus, ServiceType,
+    Arch, InstallSource, OsKind, PlatformInfo, PortProtocol, RuntimeInstallation, RuntimeType,
+    ServiceInstance, ServicePort, ServiceStatus, ServiceType, ValidationStatus,
 };
 use devora_platform::paths::AppDirectories;
 
@@ -360,4 +360,589 @@ fn remove_service_requires_stopped_and_deletes_only_devora_data() {
         data_dir.exists(),
         "data must be kept without explicit consent"
     );
+}
+
+fn notice(events: &[AppEvent]) -> Option<&str> {
+    events.iter().find_map(|event| match event {
+        AppEvent::NoticeOccurred { message } => Some(message.as_str()),
+        _ => None,
+    })
+}
+
+fn error(events: &[AppEvent]) -> Option<&str> {
+    events.iter().find_map(|event| match event {
+        AppEvent::ErrorOccurred { message } => Some(message.as_str()),
+        _ => None,
+    })
+}
+
+fn last_state(events: &[AppEvent]) -> Option<&devora_core::AppState> {
+    events.iter().rev().find_map(|event| match event {
+        AppEvent::StateUpdated(state) => Some(state.as_ref()),
+        _ => None,
+    })
+}
+
+#[test]
+fn snapshot_reports_runtime_managed_options_for_platform() {
+    let (_temp, core) = test_core();
+    let state = core.snapshot().unwrap();
+
+    assert!(state.runtimes.is_empty());
+    let node_options: Vec<_> = state
+        .runtime_managed_options
+        .iter()
+        .filter(|option| option.runtime_type == RuntimeType::Nodejs)
+        .collect();
+    assert_eq!(node_options.len(), 2);
+    assert!(node_options
+        .iter()
+        .all(|option| option.available && option.size_bytes.is_some()));
+    assert!(node_options
+        .iter()
+        .any(|option| option.version == "24.24.0"));
+
+    let php_options: Vec<_> = state
+        .runtime_managed_options
+        .iter()
+        .filter(|option| option.runtime_type == RuntimeType::Php)
+        .collect();
+    assert_eq!(php_options.len(), 2);
+    assert!(php_options.iter().all(|option| !option.available));
+    assert!(php_options.iter().all(|option| option
+        .note
+        .contains("No managed package is available for platform macos-aarch64")
+        && option.note.contains("Windows")));
+}
+
+#[test]
+fn scan_runtimes_emits_state_with_detected_list() {
+    let (_temp, mut core) = test_core();
+    let events = run_command(&mut core, AppCommand::ScanRuntimes);
+    assert!(matches!(events.as_slice(), [AppEvent::StateUpdated(_)]));
+    match &events[0] {
+        AppEvent::StateUpdated(state) => {
+            for detected in &state.detected_runtimes {
+                assert!(!detected.executable_path.is_empty());
+                assert!(!detected.version.is_empty());
+                assert!(!detected.registered);
+            }
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+}
+
+#[test]
+fn refresh_runtimes_emits_state_update() {
+    let (_temp, mut core) = test_core();
+    let events = run_command(&mut core, AppCommand::RefreshRuntimes);
+    assert!(matches!(events.as_slice(), [AppEvent::StateUpdated(_)]));
+}
+
+#[cfg(unix)]
+fn write_fake_node(dir: &std::path::Path, version: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = bin.join("node");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo v{version}; fi\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[cfg(unix)]
+fn write_fake_php(dir: &std::path::Path, version: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = bin.join("php");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nif [ \"$1\" = \"-v\" ]; then echo \"PHP {version} (cli)\"; fi\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[cfg(unix)]
+#[test]
+fn register_external_runtime_validates_dedupes_and_first_is_default() {
+    let (temp, mut core) = test_core();
+    let node_a = write_fake_node(&temp.path().join("node-a"), "24.24.0");
+    let node_b = write_fake_node(&temp.path().join("node-b"), "22.24.0");
+    let php = write_fake_php(&temp.path().join("php"), "8.4.29");
+
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            executable_path: node_a.to_string_lossy().to_string(),
+        },
+    );
+    assert_eq!(notice(&events), Some("Node.js 24.24.0 registered"));
+    let state = last_state(&events).expect("state after register");
+    assert_eq!(state.runtimes.len(), 1);
+    let first = &state.runtimes[0];
+    assert_eq!(first.runtime_type, RuntimeType::Nodejs);
+    assert_eq!(first.source, InstallSource::External);
+    assert_eq!(first.version, "24.24.0");
+    assert!(first.is_default);
+    assert_eq!(first.validation_status, ValidationStatus::Valid);
+    assert!(!first.last_validated_at.is_empty());
+    assert_eq!(
+        first.install_dir,
+        node_a
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_string_lossy()
+            .to_string()
+    );
+
+    // Same binary again is rejected without creating a duplicate.
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            executable_path: node_a.to_string_lossy().to_string(),
+        },
+    );
+    assert!(error(&events).unwrap_or("").contains("already registered"));
+    assert_eq!(core.snapshot().unwrap().runtimes.len(), 1);
+
+    // Invalid binary is rejected with a clear error.
+    let missing = temp.path().join("missing-node");
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            executable_path: missing.to_string_lossy().to_string(),
+        },
+    );
+    assert!(error(&events)
+        .unwrap_or("")
+        .contains("Invalid runtime binary"));
+
+    // Second Node.js version registers but does not steal the default flag.
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            executable_path: node_b.to_string_lossy().to_string(),
+        },
+    );
+    assert_eq!(notice(&events), Some("Node.js 22.24.0 registered"));
+    let state = last_state(&events).expect("state after second register");
+    assert_eq!(state.runtimes.len(), 2);
+    let a = state
+        .runtimes
+        .iter()
+        .find(|runtime| runtime.version == "24.24.0")
+        .unwrap();
+    let b = state
+        .runtimes
+        .iter()
+        .find(|runtime| runtime.version == "22.24.0")
+        .unwrap();
+    assert!(a.is_default);
+    assert!(!b.is_default);
+
+    // Default is tracked per runtime type: first PHP becomes PHP default.
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Php,
+            executable_path: php.to_string_lossy().to_string(),
+        },
+    );
+    assert_eq!(notice(&events), Some("PHP 8.4.29 registered"));
+    let state = last_state(&events).expect("state after php register");
+    let php = state
+        .runtimes
+        .iter()
+        .find(|runtime| runtime.runtime_type == RuntimeType::Php)
+        .unwrap();
+    assert!(php.is_default);
+}
+
+#[cfg(unix)]
+#[test]
+fn set_default_runtime_validates_and_switches_default() {
+    let (temp, mut core) = test_core();
+    let node_a = write_fake_node(&temp.path().join("node-a"), "24.24.0");
+    let node_b = write_fake_node(&temp.path().join("node-b"), "22.24.0");
+    for path in [&node_a, &node_b] {
+        run_command(
+            &mut core,
+            AppCommand::RegisterDetectedRuntime {
+                runtime_type: RuntimeType::Nodejs,
+                executable_path: path.to_string_lossy().to_string(),
+            },
+        );
+    }
+    let state = core.snapshot().unwrap();
+    let id_a = state
+        .runtimes
+        .iter()
+        .find(|runtime| runtime.version == "24.24.0")
+        .unwrap()
+        .id
+        .clone();
+    let id_b = state
+        .runtimes
+        .iter()
+        .find(|runtime| runtime.version == "22.24.0")
+        .unwrap()
+        .id
+        .clone();
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetDefaultRuntime { id: id_b.clone() },
+    );
+    assert_eq!(notice(&events), Some("Default Node.js set to 22.24.0"));
+    let state = last_state(&events).expect("state after set default");
+    let defaults: Vec<_> = state
+        .runtimes
+        .iter()
+        .filter(|runtime| runtime.runtime_type == RuntimeType::Nodejs && runtime.is_default)
+        .collect();
+    assert_eq!(defaults.len(), 1);
+    assert_eq!(defaults[0].id, id_b);
+
+    // Unknown id reports a clear error.
+    let events = run_command(
+        &mut core,
+        AppCommand::SetDefaultRuntime {
+            id: "node-missing".to_string(),
+        },
+    );
+    assert!(error(&events).unwrap_or("").contains("was not found"));
+
+    // A runtime whose binary disappeared cannot become default; its status is
+    // marked Invalid and the existing default is preserved.
+    std::fs::remove_file(&node_a).unwrap();
+    let events = run_command(
+        &mut core,
+        AppCommand::SetDefaultRuntime { id: id_a.clone() },
+    );
+    let message = error(&events).expect("expected validation error");
+    assert!(
+        message.contains("Cannot set Node.js 24.24.0 as default"),
+        "message: {message}"
+    );
+    let state = core.snapshot().unwrap();
+    let a = state
+        .runtimes
+        .iter()
+        .find(|runtime| runtime.id == id_a)
+        .unwrap();
+    assert_eq!(a.validation_status, ValidationStatus::Invalid);
+    assert!(!a.is_default);
+    let b = state
+        .runtimes
+        .iter()
+        .find(|runtime| runtime.id == id_b)
+        .unwrap();
+    assert!(b.is_default);
+}
+
+#[cfg(unix)]
+#[test]
+fn remove_runtime_requires_confirmation_and_respects_managed_boundaries() {
+    let (temp, mut core) = test_core();
+    let external = write_fake_node(&temp.path().join("external-node"), "24.24.0");
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            executable_path: external.to_string_lossy().to_string(),
+        },
+    );
+    let external_id = last_state(&events).unwrap().runtimes[0].id.clone();
+
+    // Without explicit confirmation nothing is deleted.
+    let events = run_command(
+        &mut core,
+        AppCommand::RemoveRuntime {
+            id: external_id.clone(),
+            confirmed: false,
+        },
+    );
+    assert!(error(&events)
+        .unwrap_or("")
+        .contains("explicit confirmation"));
+    assert_eq!(core.snapshot().unwrap().runtimes.len(), 1);
+
+    // Confirmed removal deletes the record but leaves external binaries alone.
+    let events = run_command(
+        &mut core,
+        AppCommand::RemoveRuntime {
+            id: external_id.clone(),
+            confirmed: true,
+        },
+    );
+    assert_eq!(notice(&events), Some("Node.js 24.24.0 removed"));
+    assert!(external.is_file(), "external binary must not be deleted");
+    assert!(core.snapshot().unwrap().runtimes.is_empty());
+
+    // Managed runtime under Devora's runtimes directory is removed with its files.
+    let managed_dir = core.dirs().runtimes.join("nodejs").join("22.24.0");
+    let managed_bin = managed_dir.join("bin").join("node");
+    std::fs::create_dir_all(managed_bin.parent().unwrap()).unwrap();
+    std::fs::write(&managed_bin, b"#!/bin/sh\necho v22.24.0\n").unwrap();
+    core.database()
+        .runtimes()
+        .upsert(&RuntimeInstallation {
+            id: "node-mgd-inside".to_string(),
+            runtime_type: RuntimeType::Nodejs,
+            version: "22.24.0".to_string(),
+            source: InstallSource::Managed,
+            executable_path: managed_bin.to_string_lossy().to_string(),
+            install_dir: Some(managed_dir.to_string_lossy().to_string()),
+            os: "macos".to_string(),
+            arch: "aarch64".to_string(),
+            is_default: true,
+            validation_status: ValidationStatus::Valid,
+            last_validated_at: None,
+            created_at: "2026-12-21T00:00:00.000Z".to_string(),
+            updated_at: "2026-12-21T00:00:00.000Z".to_string(),
+        })
+        .unwrap();
+    let events = run_command(
+        &mut core,
+        AppCommand::RemoveRuntime {
+            id: "node-mgd-inside".to_string(),
+            confirmed: true,
+        },
+    );
+    assert_eq!(notice(&events), Some("Node.js 22.24.0 removed"));
+    assert!(!managed_dir.exists(), "managed directory should be deleted");
+
+    // Managed directory outside Devora's runtimes directory is left untouched.
+    let outside_dir = temp.path().join("outside-managed");
+    let outside_bin = outside_dir.join("bin").join("node");
+    std::fs::create_dir_all(outside_bin.parent().unwrap()).unwrap();
+    std::fs::write(&outside_bin, b"#!/bin/sh\necho v20.0.0\n").unwrap();
+    core.database()
+        .runtimes()
+        .upsert(&RuntimeInstallation {
+            id: "node-mgd-outside".to_string(),
+            runtime_type: RuntimeType::Nodejs,
+            version: "20.0.0".to_string(),
+            source: InstallSource::Managed,
+            executable_path: outside_bin.to_string_lossy().to_string(),
+            install_dir: Some(outside_dir.to_string_lossy().to_string()),
+            os: "macos".to_string(),
+            arch: "aarch64".to_string(),
+            is_default: false,
+            validation_status: ValidationStatus::Valid,
+            last_validated_at: None,
+            created_at: "2026-12-21T00:00:00.000Z".to_string(),
+            updated_at: "2026-12-21T00:00:00.000Z".to_string(),
+        })
+        .unwrap();
+    let events = run_command(
+        &mut core,
+        AppCommand::RemoveRuntime {
+            id: "node-mgd-outside".to_string(),
+            confirmed: true,
+        },
+    );
+    assert!(notice(&events).unwrap_or("").contains("removed"));
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            AppEvent::NoticeOccurred { message } if message.contains("left untouched")
+        )),
+        "expected outside-directory note: {events:?}"
+    );
+    assert!(outside_dir.exists(), "outside directory must be kept");
+}
+
+#[cfg(unix)]
+#[test]
+fn remove_runtime_refuses_while_service_is_using_it() {
+    let (_temp, mut core) = test_core();
+    let managed_dir = core.dirs().runtimes.join("nodejs").join("24.24.0");
+    let managed_bin = managed_dir.join("bin").join("node");
+    std::fs::create_dir_all(managed_bin.parent().unwrap()).unwrap();
+    std::fs::write(&managed_bin, b"#!/bin/sh\necho v24.24.0\n").unwrap();
+    core.database()
+        .runtimes()
+        .upsert(&RuntimeInstallation {
+            id: "node-mgd-busy".to_string(),
+            runtime_type: RuntimeType::Nodejs,
+            version: "24.24.0".to_string(),
+            source: InstallSource::Managed,
+            executable_path: managed_bin.to_string_lossy().to_string(),
+            install_dir: Some(managed_dir.to_string_lossy().to_string()),
+            os: "macos".to_string(),
+            arch: "aarch64".to_string(),
+            is_default: true,
+            validation_status: ValidationStatus::Valid,
+            last_validated_at: None,
+            created_at: "2026-12-21T00:00:00.000Z".to_string(),
+            updated_at: "2026-12-21T00:00:00.000Z".to_string(),
+        })
+        .unwrap();
+
+    let mut service = sample_service("svc-using-runtime", Vec::new());
+    service.binary_path = managed_dir
+        .join("bin")
+        .join("nginx")
+        .to_string_lossy()
+        .to_string();
+    service.status = ServiceStatus::Running;
+    core.database().services().upsert(&service).unwrap();
+
+    let events = run_command(
+        &mut core,
+        AppCommand::RemoveRuntime {
+            id: "node-mgd-busy".to_string(),
+            confirmed: true,
+        },
+    );
+    let message = error(&events).expect("expected refusal");
+    assert!(message.contains("Cannot remove"), "message: {message}");
+    assert!(
+        message.contains("Stop the service first"),
+        "message: {message}"
+    );
+    assert_eq!(core.snapshot().unwrap().runtimes.len(), 1);
+    assert!(managed_dir.exists());
+}
+
+#[test]
+fn install_managed_runtime_and_service_report_unavailable_manifests() {
+    let (_temp, mut core) = test_core();
+
+    // PHP managed install is Windows-only; on macOS the platform artifact is
+    // missing and the attempt is rejected before any download starts.
+    let events = run_command(
+        &mut core,
+        AppCommand::InstallManagedRuntime {
+            runtime_type: RuntimeType::Php,
+            version: String::new(),
+        },
+    );
+    let message = error(&events).expect("expected unavailable error");
+    assert!(
+        message.contains("No managed package is available for platform macos-aarch64"),
+        "message: {message}"
+    );
+
+    // Unknown Node.js version is rejected before starting any download.
+    let events = run_command(
+        &mut core,
+        AppCommand::InstallManagedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            version: "0.0.1".to_string(),
+        },
+    );
+    assert!(error(&events)
+        .unwrap_or("")
+        .contains("Version 0.0.1 not found in manifest"));
+
+    // Nginx has a manifest but no artifact for macOS.
+    let events = run_command(
+        &mut core,
+        AppCommand::InstallManagedService {
+            service_type: ServiceType::Nginx,
+            version: String::new(),
+        },
+    );
+    assert!(error(&events)
+        .unwrap_or("")
+        .contains("No managed package is available for platform macos-aarch64"));
+
+    // MySQL/MariaDB managed installs are intentionally not offered in Tahap 2.
+    for (service_type, name) in [
+        (ServiceType::Mysql, "MySQL"),
+        (ServiceType::Mariadb, "MariaDB"),
+    ] {
+        let events = run_command(
+            &mut core,
+            AppCommand::InstallManagedService {
+                service_type,
+                version: String::new(),
+            },
+        );
+        let message = error(&events).expect("expected unavailable error");
+        assert!(
+            message.contains(&format!("Managed install is not available for {name}")),
+            "message: {message}"
+        );
+    }
+}
+
+#[test]
+fn reload_service_reports_missing_and_stopped_instances() {
+    let (_temp, mut core) = test_core();
+    let events = run_command(
+        &mut core,
+        AppCommand::ReloadService {
+            id: "missing".to_string(),
+        },
+    );
+    assert!(error(&events).unwrap_or("").contains("was not found"));
+
+    let ports = vec![ServicePort::new("HTTP", "127.0.0.1", 8080, PortProtocol::Tcp).unwrap()];
+    let mut service = sample_service("svc-nginx-stopped", ports);
+    service.service_type = ServiceType::Nginx;
+    service.name = "Nginx Test".to_string();
+    core.database().services().upsert(&service).unwrap();
+    let state = core.snapshot().unwrap();
+    let view = state
+        .services
+        .iter()
+        .find(|view| view.id == "svc-nginx-stopped")
+        .unwrap();
+    assert!(!view.can_reload, "stopped service must not be reloadable");
+
+    let events = run_command(
+        &mut core,
+        AppCommand::ReloadService {
+            id: "svc-nginx-stopped".to_string(),
+        },
+    );
+    assert!(error(&events).unwrap_or("").contains("is not running"));
+}
+
+#[cfg(unix)]
+#[test]
+fn runtime_reconciliation_marks_missing_binary_invalid_on_startup() {
+    let temp = tempfile::tempdir().unwrap();
+    let dirs = AppDirectories::from_root(temp.path().join("devora"));
+    let node = write_fake_node(&temp.path().join("node"), "24.24.0");
+    {
+        let mut core =
+            AppCore::initialize(AppConfig::default(), test_platform(), dirs.clone()).unwrap();
+        let events = run_command(
+            &mut core,
+            AppCommand::RegisterDetectedRuntime {
+                runtime_type: RuntimeType::Nodejs,
+                executable_path: node.to_string_lossy().to_string(),
+            },
+        );
+        assert!(notice(&events).is_some(), "register failed: {events:?}");
+    }
+    std::fs::remove_file(&node).unwrap();
+
+    let core = AppCore::initialize(AppConfig::default(), test_platform(), dirs).unwrap();
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.runtimes.len(), 1);
+    assert_eq!(
+        state.runtimes[0].validation_status,
+        ValidationStatus::Invalid
+    );
+    assert!(state.runtimes[0].is_default);
 }

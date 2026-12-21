@@ -33,6 +33,13 @@ impl HealthStatus {
     }
 }
 
+/// Command used to gracefully reload a running service (e.g. `nginx -s reload`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReloadCommand {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+}
+
 /// Contract implemented by every service adapter (Mailpit, PostgreSQL, and in
 /// later phases Nginx/MySQL/MariaDB).
 pub trait ServiceAdapter: Send + Sync {
@@ -62,6 +69,11 @@ pub trait ServiceAdapter: Send + Sync {
 
     /// Strategy used to stop the service cleanly.
     fn stop_strategy(&self, instance: &devora_domain::ServiceInstance) -> StopStrategy;
+
+    /// Optional command to gracefully reload the running service.
+    fn reload_command(&self, _instance: &devora_domain::ServiceInstance) -> Option<ReloadCommand> {
+        None
+    }
 
     /// Optional readiness probe (port/process check).
     fn health_check(&self, instance: &devora_domain::ServiceInstance) -> HealthStatus;

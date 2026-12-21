@@ -1,0 +1,5 @@
+id = "mysql"
+name = "MySQL"
+description = "MySQL database server."
+managed_install_note = "Managed MySQL install is not offered in Tahap 2 because official MySQL archives are large and platform-specific. Devora detects local MySQL installations (Homebrew, MySQL Installer, system packages) and runs them with isolated data directories."
+versions = []

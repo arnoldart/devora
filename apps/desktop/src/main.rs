@@ -2,10 +2,13 @@ use std::error::Error;
 use std::time::Duration;
 
 use devora_config::AppConfig;
-use devora_core::{AppCommand, AppCore, AppEvent, AppState, ServiceView};
-use devora_domain::{ServiceStatus, ServiceType};
+use devora_core::{AppCommand, AppCore, AppEvent, AppState, RuntimeView, ServiceView};
+use devora_domain::{RuntimeType, ServiceStatus, ServiceType, ValidationStatus};
 use devora_platform::paths::AppDirectories;
-use devora_ui::{DetectedRow, MainWindow, ManagedOption, PortRow, ServiceRow, SLINT_VERSION};
+use devora_ui::{
+    DetectedRow, DetectedRuntimeRow, MainWindow, ManagedOption, PortRow, RuntimeManagedOption,
+    RuntimeRow, ServiceRow, SLINT_VERSION,
+};
 use slint::ComponentHandle;
 use tokio::sync::mpsc;
 
@@ -218,6 +221,53 @@ fn register_callbacks(ui: &MainWindow, command_tx: &mpsc::UnboundedSender<AppCom
         let send = send.clone();
         ui.on_refresh_ports(move || send(AppCommand::RefreshPorts));
     }
+    {
+        let send = send.clone();
+        ui.on_reload_service(move |id| {
+            send(AppCommand::ReloadService { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_scan_runtimes(move || send(AppCommand::ScanRuntimes));
+    }
+    {
+        let send = send.clone();
+        ui.on_register_runtime(move |runtime_type, executable_path| {
+            if let Some(runtime_type) = RuntimeType::parse(&runtime_type) {
+                send(AppCommand::RegisterDetectedRuntime {
+                    runtime_type,
+                    executable_path: executable_path.to_string(),
+                });
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_install_runtime(move |runtime_type, version| {
+            if let Some(runtime_type) = RuntimeType::parse(&runtime_type) {
+                send(AppCommand::InstallManagedRuntime {
+                    runtime_type,
+                    version: version.to_string(),
+                });
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_set_default_runtime(move |id| {
+            send(AppCommand::SetDefaultRuntime { id: id.to_string() });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_remove_runtime(move |id| {
+            send(AppCommand::RemoveRuntime {
+                id: id.to_string(),
+                confirmed: true,
+            });
+        });
+    }
 }
 
 fn is_valid_port(port: i32) -> bool {
@@ -407,6 +457,68 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
         })
         .collect();
     ui.set_port_rows(slint::ModelRc::new(slint::VecModel::from(ports)));
+
+    let runtimes: Vec<RuntimeRow> = state.runtimes.iter().map(runtime_row).collect();
+    ui.set_runtimes(slint::ModelRc::new(slint::VecModel::from(runtimes)));
+
+    let detected_runtimes: Vec<DetectedRuntimeRow> = state
+        .detected_runtimes
+        .iter()
+        .map(|detected| DetectedRuntimeRow {
+            runtime_type: detected.runtime_type.as_str().into(),
+            name: detected.name.as_str().into(),
+            version: detected.version.as_str().into(),
+            executable_path: detected.executable_path.as_str().into(),
+            install_dir: detected.install_dir.as_str().into(),
+            source_hint: detected.source_hint.as_str().into(),
+            available_binaries: detected.available_binaries.as_str().into(),
+            registered: detected.registered,
+        })
+        .collect();
+    ui.set_detected_runtimes(slint::ModelRc::new(slint::VecModel::from(
+        detected_runtimes,
+    )));
+
+    let runtime_managed: Vec<RuntimeManagedOption> = state
+        .runtime_managed_options
+        .iter()
+        .map(|option| RuntimeManagedOption {
+            runtime_type: option.runtime_type.as_str().into(),
+            name: option.name.as_str().into(),
+            version: option.version.as_str().into(),
+            size_label: option
+                .size_bytes
+                .map(format_bytes)
+                .unwrap_or_default()
+                .into(),
+            available: option.available,
+            note: option.note.as_str().into(),
+        })
+        .collect();
+    ui.set_runtime_managed(slint::ModelRc::new(slint::VecModel::from(runtime_managed)));
+}
+
+fn runtime_row(runtime: &RuntimeView) -> RuntimeRow {
+    let validation_label = match runtime.validation_status {
+        ValidationStatus::Valid => "Valid",
+        ValidationStatus::Invalid => "Invalid",
+        ValidationStatus::Unknown => "Unknown",
+    };
+    RuntimeRow {
+        id: runtime.id.as_str().into(),
+        runtime_type: runtime.runtime_type.as_str().into(),
+        name: runtime.name.as_str().into(),
+        version: runtime.version.as_str().into(),
+        source: runtime.source.as_str().into(),
+        executable_path: runtime.executable_path.as_str().into(),
+        install_dir: runtime.install_dir.as_str().into(),
+        is_default: runtime.is_default,
+        validation_status: runtime.validation_status.as_str().into(),
+        validation_label: validation_label.into(),
+        last_validated_at: runtime.last_validated_at.as_str().into(),
+        can_set_default: !runtime.is_default
+            && runtime.validation_status == ValidationStatus::Valid,
+    }
 }
 
 fn service_row(service: &ServiceView) -> ServiceRow {
@@ -460,5 +572,6 @@ fn service_row(service: &ServiceView) -> ServiceRow {
         can_edit_ports: !is_active && !service.ports.is_empty(),
         can_open_web_ui: status == ServiceStatus::Running && !service.web_ui_url.is_empty(),
         can_remove: !has_pid,
+        can_reload: service.can_reload,
     }
 }

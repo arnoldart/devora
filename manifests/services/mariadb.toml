@@ -1,0 +1,5 @@
+id = "mariadb"
+name = "MariaDB"
+description = "MariaDB database server."
+managed_install_note = "Managed MariaDB install is not offered in Tahap 2. Devora detects local MariaDB installations (Homebrew, system packages) and runs them with isolated data directories."
+versions = []

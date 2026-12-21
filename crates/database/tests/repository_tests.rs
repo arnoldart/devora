@@ -1,7 +1,7 @@
 use devora_database::Database;
 use devora_domain::{
-    InstallSource, PortProtocol, ProcessRecord, ProcessStatus, ServiceInstance, ServicePort,
-    ServiceStatus, ServiceType,
+    InstallSource, PortProtocol, ProcessRecord, ProcessStatus, RuntimeInstallation, RuntimeType,
+    ServiceInstance, ServicePort, ServiceStatus, ServiceType, ValidationStatus,
 };
 
 fn sample_service(id: &str, status: ServiceStatus) -> ServiceInstance {
@@ -71,7 +71,7 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(applied, 1);
+        assert_eq!(applied, 2);
     }
 
     // Re-open: migrations must not run again or fail.
@@ -82,13 +82,14 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(applied, 1);
+    assert_eq!(applied, 2);
 
     for table in [
         "schema_migrations",
         "app_settings",
         "service_instances",
         "process_records",
+        "runtime_installations",
     ] {
         let exists: i64 = db
             .conn()
@@ -218,4 +219,82 @@ fn process_repository_crud() {
     assert_eq!(proc1.status, ProcessStatus::Stopped);
     assert_eq!(proc1.exit_code, Some(0));
     assert!(proc1.stopped_at.is_some());
+}
+
+fn sample_runtime(id: &str, runtime_type: RuntimeType, version: &str) -> RuntimeInstallation {
+    RuntimeInstallation {
+        id: id.to_string(),
+        runtime_type,
+        version: version.to_string(),
+        source: InstallSource::External,
+        executable_path: format!("/opt/devora/{id}/bin/node"),
+        install_dir: Some(format!("/opt/devora/{id}")),
+        os: "macOS".to_string(),
+        arch: "aarch64".to_string(),
+        is_default: false,
+        validation_status: ValidationStatus::Valid,
+        last_validated_at: Some("2026-12-21T00:00:00.000Z".to_string()),
+        created_at: "2026-12-21T00:00:00.000Z".to_string(),
+        updated_at: "2026-12-21T00:00:00.000Z".to_string(),
+    }
+}
+
+#[test]
+fn runtime_repository_crud_and_single_default_per_type() {
+    let db = Database::open_in_memory().unwrap();
+    let repo = db.runtimes();
+
+    let node_a = sample_runtime("node-a", RuntimeType::Nodejs, "22.24.0");
+    let node_b = sample_runtime("node-b", RuntimeType::Nodejs, "24.24.0");
+    let php = sample_runtime("php-a", RuntimeType::Php, "8.4.29");
+    repo.upsert(&node_a).unwrap();
+    repo.upsert(&node_b).unwrap();
+    repo.upsert(&php).unwrap();
+
+    assert_eq!(repo.list().unwrap().len(), 3);
+    assert_eq!(repo.find_by_type(RuntimeType::Nodejs).unwrap().len(), 2);
+    assert_eq!(repo.find_by_type(RuntimeType::Php).unwrap().len(), 1);
+    assert_eq!(repo.find_by_id("node-a").unwrap().unwrap(), node_a);
+
+    // Upsert updates fields but keeps created_at.
+    let mut updated = node_a.clone();
+    updated.version = "22.24.1".to_string();
+    updated.updated_at = "2026-12-22T00:00:00.000Z".to_string();
+    repo.upsert(&updated).unwrap();
+    let stored = repo.find_by_id("node-a").unwrap().unwrap();
+    assert_eq!(stored.version, "22.24.1");
+    assert_eq!(stored.created_at, "2026-12-21T00:00:00.000Z");
+
+    // Setting a default clears the previous default of the same type only.
+    assert!(repo.set_default(RuntimeType::Nodejs, "node-a").unwrap());
+    assert!(repo.set_default(RuntimeType::Php, "php-a").unwrap());
+    assert!(repo.set_default(RuntimeType::Nodejs, "node-b").unwrap());
+    let nodes = repo.find_by_type(RuntimeType::Nodejs).unwrap();
+    assert!(!nodes.iter().find(|r| r.id == "node-a").unwrap().is_default);
+    assert!(nodes.iter().find(|r| r.id == "node-b").unwrap().is_default);
+    assert!(
+        repo.find_by_id("php-a").unwrap().unwrap().is_default,
+        "default of another runtime type must be untouched"
+    );
+    assert!(!repo.set_default(RuntimeType::Nodejs, "missing").unwrap());
+    // A runtime of another type cannot become the default for Node.js, and
+    // the failed attempt must not clear the current Node.js default.
+    assert!(!repo.set_default(RuntimeType::Nodejs, "php-a").unwrap());
+    assert!(repo.find_by_id("php-a").unwrap().unwrap().is_default);
+    assert!(repo.find_by_id("node-b").unwrap().unwrap().is_default);
+
+    assert!(repo
+        .set_validation("node-a", ValidationStatus::Invalid, None)
+        .unwrap());
+    assert_eq!(
+        repo.find_by_id("node-a")
+            .unwrap()
+            .unwrap()
+            .validation_status,
+        ValidationStatus::Invalid
+    );
+
+    assert!(repo.delete("node-a").unwrap());
+    assert!(!repo.delete("node-a").unwrap());
+    assert_eq!(repo.list().unwrap().len(), 2);
 }

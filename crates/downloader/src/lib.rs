@@ -94,6 +94,10 @@ pub enum DownloadError {
     Incomplete { expected: u64, actual: u64 },
     #[error("checksum mismatch: expected {expected}, got {actual}")]
     ChecksumMismatch { expected: String, actual: String },
+    #[error("response exceeded the {limit} byte limit")]
+    ResponseTooLarge { limit: usize },
+    #[error("response was not valid UTF-8 text")]
+    InvalidText,
     #[error("TLS configuration error: {0}")]
     Tls(String),
 }
@@ -194,6 +198,45 @@ impl Downloader {
             on_progress,
         )
         .await
+    }
+
+    /// Fetch a small UTF-8 text document over HTTPS (e.g. a `SHASUMS256.txt`
+    /// checksum file) without writing it to disk.
+    pub async fn fetch_text(
+        &self,
+        url: &str,
+        cancel: &CancelToken,
+    ) -> Result<String, DownloadError> {
+        const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
+        validate_https_url(url)?;
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| DownloadError::Request(error.to_string()))?;
+        if !response.status().is_success() {
+            return Err(DownloadError::HttpStatus {
+                status: response.status().as_u16(),
+            });
+        }
+        if let Some(length) = response.content_length() {
+            if length > MAX_TEXT_BYTES as u64 {
+                return Err(DownloadError::ResponseTooLarge {
+                    limit: MAX_TEXT_BYTES,
+                });
+            }
+        }
+        let bytes = tokio::select! {
+            _ = cancel.cancelled() => return Err(DownloadError::Cancelled),
+            result = response.bytes() => result.map_err(|error| DownloadError::Request(error.to_string()))?,
+        };
+        if bytes.len() > MAX_TEXT_BYTES {
+            return Err(DownloadError::ResponseTooLarge {
+                limit: MAX_TEXT_BYTES,
+            });
+        }
+        String::from_utf8(bytes.to_vec()).map_err(|_| DownloadError::InvalidText)
     }
 }
 

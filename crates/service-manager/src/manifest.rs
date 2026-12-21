@@ -5,6 +5,9 @@ use serde::Deserialize;
 
 const MAILPIT_MANIFEST: &str = include_str!("../../../manifests/services/mailpit.toml");
 const POSTGRESQL_MANIFEST: &str = include_str!("../../../manifests/services/postgresql.toml");
+const NGINX_MANIFEST: &str = include_str!("../../../manifests/services/nginx.toml");
+const MYSQL_MANIFEST: &str = include_str!("../../../manifests/services/mysql.toml");
+const MARIADB_MANIFEST: &str = include_str!("../../../manifests/services/mariadb.toml");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServiceManifest {
@@ -92,7 +95,9 @@ pub fn manifest_for(service_type: ServiceType) -> Option<ServiceManifest> {
     let raw = match service_type {
         ServiceType::Mailpit => MAILPIT_MANIFEST,
         ServiceType::Postgresql => POSTGRESQL_MANIFEST,
-        _ => return None,
+        ServiceType::Nginx => NGINX_MANIFEST,
+        ServiceType::Mysql => MYSQL_MANIFEST,
+        ServiceType::Mariadb => MARIADB_MANIFEST,
     };
     toml::from_str(raw).ok()
 }
@@ -130,6 +135,39 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("Managed install"));
+    }
+
+    #[test]
+    fn nginx_manifest_offers_windows_artifact_and_documents_other_platforms() {
+        let manifest = manifest_for(ServiceType::Nginx).expect("nginx manifest");
+        let latest = manifest.latest_version().expect("latest version");
+        assert_eq!(latest.version, "1.30.9");
+        let artifact = latest
+            .artifacts
+            .get("windows-x86_64")
+            .expect("windows artifact");
+        assert_eq!(artifact.format(), Some(ArtifactFormat::Zip));
+        assert_eq!(artifact.binary, "nginx.exe");
+        assert_eq!(artifact.sha256.len(), 64);
+        assert!(!latest.artifacts.contains_key("macos-aarch64"));
+        assert!(manifest
+            .managed_install_note
+            .as_deref()
+            .unwrap_or("")
+            .contains("macOS"));
+    }
+
+    #[test]
+    fn mysql_and_mariadb_manifests_document_no_managed_install() {
+        for service_type in [ServiceType::Mysql, ServiceType::Mariadb] {
+            let manifest = manifest_for(service_type).expect("database manifest");
+            assert!(manifest.versions.is_empty());
+            assert!(manifest
+                .managed_install_note
+                .as_deref()
+                .unwrap_or("")
+                .contains("Managed"));
+        }
     }
 
     #[test]

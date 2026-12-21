@@ -7,20 +7,21 @@ use chrono::{SecondsFormat, Utc};
 use devora_config::AppConfig;
 use devora_database::Database;
 use devora_domain::{
-    InstallSource, PlatformInfo, ProcessRecord, ProcessStatus, ServiceInstance, ServiceStatus,
-    ServiceType,
+    InstallSource, PlatformInfo, ProcessRecord, ProcessStatus, RuntimeInstallation, RuntimeType,
+    ServiceInstance, ServiceStatus, ServiceType, ValidationStatus,
 };
 use devora_downloader::{CancelToken, DownloadProgress};
 use devora_network_manager::PortInspector;
 use devora_platform::paths::AppDirectories;
 use devora_platform::ProcessMatch;
 use devora_process_manager::{ProcessError, ProcessExit, ProcessManager, SpawnRequest};
+use devora_runtime_manager::{self as runtime_mgr, RuntimeManager};
 use devora_service_manager::{manifest_for, platform_key, DetectedService, ServiceManager};
 use tokio::sync::oneshot;
 
 use crate::{
-    AppCommand, AppEvent, AppState, CoreError, DetectedServiceView, ManagedOptionView, PortRowView,
-    ServiceView,
+    AppCommand, AppEvent, AppState, CoreError, DetectedRuntimeView, DetectedServiceView,
+    ManagedOptionView, PortRowView, RuntimeManagedOptionView, RuntimeView, ServiceView,
 };
 
 struct InstallProgress {
@@ -29,10 +30,15 @@ struct InstallProgress {
     label: String,
 }
 
+enum InstallResult {
+    Service(ServiceInstance),
+    Runtime(RuntimeInstallation),
+}
+
 struct PendingInstall {
     cancel: CancelToken,
     progress: Arc<Mutex<InstallProgress>>,
-    result_rx: oneshot::Receiver<Result<ServiceInstance, String>>,
+    result_rx: oneshot::Receiver<Result<InstallResult, String>>,
     last_reported_bytes: u64,
     last_reported_total: Option<u64>,
 }
@@ -45,9 +51,11 @@ pub struct AppCore {
     dirs: AppDirectories,
     db: Database,
     services: ServiceManager,
+    runtimes: RuntimeManager,
     ports: PortInspector,
     processes: ProcessManager,
     detected: Vec<DetectedService>,
+    detected_runtimes: Vec<devora_runtime_manager::DetectedRuntime>,
     pending_install: Option<PendingInstall>,
 }
 
@@ -62,21 +70,27 @@ impl AppCore {
         dirs.ensure_directories()?;
         let db = Database::open(&dirs.database_file())?;
         let services = ServiceManager::new(dirs.clone(), platform.clone());
+        let runtimes = RuntimeManager::new(dirs.clone(), platform.clone());
         let mut core = Self {
             config,
             platform,
             dirs,
             db,
             services,
+            runtimes,
             ports: PortInspector::new(),
             processes: ProcessManager::new(),
             detected: Vec::new(),
+            detected_runtimes: Vec::new(),
             pending_install: None,
         };
         core.first_run()?;
         core.reconcile_startup()?;
+        core.reconcile_runtimes()?;
         let detected = core.services.scan_external();
         core.detected = detected;
+        let detected_runtimes = core.runtimes.scan_external();
+        core.detected_runtimes = detected_runtimes;
         tracing::info!(
             version = env!("CARGO_PKG_VERSION"),
             os = %core.platform.os,
@@ -156,6 +170,49 @@ impl AppCore {
         }
     }
 
+    /// Re-validate registered runtimes on startup and persist the result.
+    fn reconcile_runtimes(&mut self) -> Result<(), CoreError> {
+        let runtimes = self.db.runtimes().list()?;
+        for mut runtime in runtimes {
+            let now = now_rfc3339();
+            let outcome = self
+                .runtimes
+                .adapter(runtime.runtime_type)
+                .and_then(|adapter| {
+                    adapter.validate_executable(Path::new(&runtime.executable_path))
+                });
+            let (status, version) = match outcome {
+                Ok(validated) => (ValidationStatus::Valid, Some(validated.version)),
+                Err(error) => {
+                    tracing::warn!(
+                        runtime = %runtime.name(),
+                        path = %runtime.executable_path,
+                        %error,
+                        "Registered runtime failed validation"
+                    );
+                    (ValidationStatus::Invalid, None)
+                }
+            };
+            let mut changed = false;
+            if let Some(version) = version {
+                if runtime.version != version {
+                    runtime.version = version;
+                    changed = true;
+                }
+            }
+            if runtime.validation_status != status || runtime.last_validated_at.is_none() {
+                runtime.validation_status = status;
+                changed = true;
+            }
+            runtime.last_validated_at = Some(now.clone());
+            runtime.updated_at = now;
+            if changed {
+                self.db.runtimes().upsert(&runtime)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn config(&self) -> &AppConfig {
         &self.config
     }
@@ -170,6 +227,10 @@ impl AppCore {
 
     pub fn database(&self) -> &Database {
         &self.db
+    }
+
+    pub fn runtimes(&self) -> &RuntimeManager {
+        &self.runtimes
     }
 
     /// Build the current state snapshot from the actual registry and OS.
@@ -235,6 +296,12 @@ impl AppCore {
                 });
             }
 
+            let can_reload = pid.is_some()
+                && service.status == ServiceStatus::Running
+                && adapter
+                    .and_then(|adapter| adapter.reload_command(service))
+                    .is_some();
+
             service_views.push(ServiceView {
                 id: service.id.clone(),
                 service_type: service.service_type,
@@ -251,6 +318,7 @@ impl AppCore {
                 web_ui_url,
                 connection_uri,
                 pid,
+                can_reload,
             });
         }
 
@@ -276,6 +344,47 @@ impl AppCore {
             .filter(|service| service.status == ServiceStatus::Running)
             .count();
 
+        let registered_runtimes = self.db.runtimes().list()?;
+        let runtime_views = registered_runtimes
+            .iter()
+            .map(|runtime| RuntimeView {
+                id: runtime.id.clone(),
+                runtime_type: runtime.runtime_type,
+                name: runtime.name(),
+                version: runtime.version.clone(),
+                source: runtime.source,
+                executable_path: runtime.executable_path.clone(),
+                install_dir: runtime.install_dir.clone().unwrap_or_default(),
+                os: runtime.os.clone(),
+                arch: runtime.arch.clone(),
+                is_default: runtime.is_default,
+                validation_status: runtime.validation_status,
+                last_validated_at: runtime.last_validated_at.clone().unwrap_or_default(),
+            })
+            .collect();
+        let detected_runtimes = self
+            .detected_runtimes
+            .iter()
+            .map(|detected| DetectedRuntimeView {
+                runtime_type: detected.runtime_type,
+                name: detected.name.clone(),
+                version: detected.version.clone(),
+                executable_path: detected.executable_path.to_string_lossy().to_string(),
+                install_dir: detected
+                    .install_dir
+                    .as_ref()
+                    .map(|dir| dir.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                source_hint: detected.source_hint.clone(),
+                available_binaries: detected.available_binaries.join(", "),
+                registered: registered_runtimes.iter().any(|runtime| {
+                    runtime.runtime_type == detected.runtime_type
+                        && same_path(&runtime.executable_path, &detected.executable_path)
+                }),
+            })
+            .collect();
+        let runtime_managed_options = self.runtime_managed_options();
+
         Ok(AppState {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             platform: self.platform.clone(),
@@ -291,7 +400,62 @@ impl AppCore {
             detected_services,
             managed_options,
             port_rows,
+            runtimes: runtime_views,
+            detected_runtimes,
+            runtime_managed_options,
         })
+    }
+
+    fn runtime_managed_options(&self) -> Vec<RuntimeManagedOptionView> {
+        let mut options = Vec::new();
+        let key = runtime_mgr::platform_key(&self.platform);
+        for manifest in self.runtimes.manifests() {
+            let Some(runtime_type) = RuntimeType::parse(&manifest.id) else {
+                continue;
+            };
+            let manifest_note = manifest.managed_install_note.clone().unwrap_or_default();
+            if manifest.versions.is_empty() {
+                options.push(RuntimeManagedOptionView {
+                    runtime_type,
+                    name: manifest.name.clone(),
+                    version: String::new(),
+                    size_bytes: None,
+                    available: false,
+                    note: manifest_note,
+                });
+                continue;
+            }
+            for version in &manifest.versions {
+                match version.artifacts.get(&key) {
+                    Some(artifact) => options.push(RuntimeManagedOptionView {
+                        runtime_type,
+                        name: manifest.name.clone(),
+                        version: version.version.clone(),
+                        size_bytes: artifact.size_bytes,
+                        available: true,
+                        note: manifest_note.clone(),
+                    }),
+                    None => {
+                        let platform_note =
+                            format!("No managed package is available for platform {key}.");
+                        let note = if manifest_note.is_empty() {
+                            platform_note
+                        } else {
+                            format!("{platform_note} {manifest_note}")
+                        };
+                        options.push(RuntimeManagedOptionView {
+                            runtime_type,
+                            name: manifest.name.clone(),
+                            version: version.version.clone(),
+                            size_bytes: None,
+                            available: false,
+                            note,
+                        });
+                    }
+                }
+            }
+        }
+        options
     }
 
     fn managed_options(&self) -> Vec<ManagedOptionView> {
@@ -311,14 +475,22 @@ impl AppCore {
                         available: true,
                         note: manifest.managed_install_note.clone().unwrap_or_default(),
                     }),
-                    None => options.push(ManagedOptionView {
-                        service_type,
-                        name: manifest.name.clone(),
-                        version: version.version.clone(),
-                        size_bytes: None,
-                        available: false,
-                        note: format!("No managed package is available for platform {key}."),
-                    }),
+                    None => {
+                        let platform_note =
+                            format!("No managed package is available for platform {key}.");
+                        let note = match manifest.managed_install_note.clone() {
+                            Some(note) if !note.is_empty() => format!("{platform_note} {note}"),
+                            _ => platform_note,
+                        };
+                        options.push(ManagedOptionView {
+                            service_type,
+                            name: manifest.name.clone(),
+                            version: version.version.clone(),
+                            size_bytes: None,
+                            available: false,
+                            note,
+                        })
+                    }
                 },
                 None => options.push(ManagedOptionView {
                     service_type,
@@ -399,6 +571,23 @@ impl AppCore {
             AppCommand::OpenWebUi { id } => self.open_web_ui_impl(&id),
             AppCommand::CheckPort { port } => self.check_port_impl(port),
             AppCommand::RefreshPorts => self.state_events(),
+            AppCommand::ReloadService { id } => self.reload_service_impl(&id).await,
+            AppCommand::ScanRuntimes => {
+                let detected = self.runtimes.scan_external();
+                self.detected_runtimes = detected;
+                self.state_events()
+            }
+            AppCommand::RegisterDetectedRuntime {
+                runtime_type,
+                executable_path,
+            } => self.register_detected_runtime_impl(runtime_type, &executable_path),
+            AppCommand::InstallManagedRuntime {
+                runtime_type,
+                version,
+            } => self.install_managed_runtime_impl(runtime_type, version),
+            AppCommand::SetDefaultRuntime { id } => self.set_default_runtime_impl(&id),
+            AppCommand::RemoveRuntime { id, confirmed } => self.remove_runtime_impl(&id, confirmed),
+            AppCommand::RefreshRuntimes => self.state_events(),
         }
     }
 
@@ -423,7 +612,7 @@ impl AppCore {
         }
 
         let mut progress_event: Option<AppEvent> = None;
-        let mut pending_result: Option<Result<Result<ServiceInstance, String>, ()>> = None;
+        let mut pending_result: Option<Result<Result<InstallResult, String>, ()>> = None;
         if let Some(pending) = &mut self.pending_install {
             let (bytes, total, label) = match pending.progress.lock() {
                 Ok(guard) => (guard.bytes, guard.total, guard.label.clone()),
@@ -450,7 +639,7 @@ impl AppCore {
         if let Some(result) = pending_result {
             self.pending_install = None;
             match result {
-                Ok(Ok(instance)) => {
+                Ok(Ok(InstallResult::Service(instance))) => {
                     let name = instance.name.clone();
                     match self.register_instance(instance) {
                         Ok(()) => {
@@ -462,6 +651,22 @@ impl AppCore {
                         Err(error) => events.push(AppEvent::ErrorOccurred {
                             message: format!(
                                 "Installed files are ready but registering the service failed: {error}"
+                            ),
+                        }),
+                    }
+                }
+                Ok(Ok(InstallResult::Runtime(installation))) => {
+                    let name = installation.name();
+                    match self.register_runtime_installation(installation) {
+                        Ok(()) => {
+                            events.push(AppEvent::NoticeOccurred {
+                                message: format!("{name} installed"),
+                            });
+                            state_changed = true;
+                        }
+                        Err(error) => events.push(AppEvent::ErrorOccurred {
+                            message: format!(
+                                "Installed files are ready but registering the runtime failed: {error}"
                             ),
                         }),
                     }
@@ -618,7 +823,11 @@ impl AppCore {
                     &mut on_progress,
                 )
                 .await;
-            let _ = tx.send(result.map_err(|error| error.to_string()));
+            let _ = tx.send(
+                result
+                    .map(InstallResult::Service)
+                    .map_err(|error| error.to_string()),
+            );
         });
         self.pending_install = Some(PendingInstall {
             cancel,
@@ -632,6 +841,450 @@ impl AppCore {
             current: 0,
             total: size_bytes,
         }]
+    }
+
+    fn register_detected_runtime_impl(
+        &mut self,
+        runtime_type: RuntimeType,
+        executable_path: &str,
+    ) -> Vec<AppEvent> {
+        let manager = self.runtimes.clone();
+        let adapter = match manager.adapter(runtime_type) {
+            Ok(adapter) => adapter,
+            Err(error) => return error_event(format!("Unsupported runtime: {error}")),
+        };
+        let executable = PathBuf::from(executable_path);
+        let validated = match adapter.validate_executable(&executable) {
+            Ok(version) => version,
+            Err(error) => {
+                return error_event(format!(
+                    "Invalid runtime binary {}: {error}",
+                    executable.display()
+                ))
+            }
+        };
+        if let Ok(existing) = self.db.runtimes().list() {
+            if existing.iter().any(|runtime| {
+                runtime.runtime_type == runtime_type
+                    && same_path(&runtime.executable_path, &executable)
+            }) {
+                return error_event(format!(
+                    "{} at {} is already registered",
+                    runtime_type.display_name(),
+                    executable.display()
+                ));
+            }
+        }
+        let install_dir = runtime_mgr::install_dir_for(&executable);
+        let mut installation = match manager.create_installation(
+            runtime_type,
+            InstallSource::External,
+            validated.version.clone(),
+            executable,
+            install_dir,
+        ) {
+            Ok(installation) => installation,
+            Err(error) => return error_event(format!("Failed to create runtime: {error}")),
+        };
+        let has_default = self
+            .db
+            .runtimes()
+            .find_by_type(runtime_type)
+            .map(|list| list.iter().any(|runtime| runtime.is_default))
+            .unwrap_or(false);
+        if !has_default {
+            installation.is_default = true;
+        }
+        match self.db.runtimes().upsert(&installation) {
+            Ok(()) => {
+                let mut events = vec![AppEvent::NoticeOccurred {
+                    message: format!("{} registered", installation.name()),
+                }];
+                events.extend(self.state_events());
+                events
+            }
+            Err(error) => error_event(format!("Failed to register runtime: {error}")),
+        }
+    }
+
+    fn register_runtime_installation(
+        &mut self,
+        mut installation: RuntimeInstallation,
+    ) -> Result<(), CoreError> {
+        let existing = self.db.runtimes().find_by_type(installation.runtime_type)?;
+        if existing.iter().any(|runtime| {
+            runtime.source == InstallSource::Managed
+                && runtime.version == installation.version
+                && same_path(
+                    &runtime.executable_path,
+                    Path::new(&installation.executable_path),
+                )
+        }) {
+            return Ok(());
+        }
+        if !existing.iter().any(|runtime| runtime.is_default) {
+            installation.is_default = true;
+        }
+        installation.updated_at = now_rfc3339();
+        self.db.runtimes().upsert(&installation)?;
+        Ok(())
+    }
+
+    fn install_managed_runtime_impl(
+        &mut self,
+        runtime_type: RuntimeType,
+        requested_version: String,
+    ) -> Vec<AppEvent> {
+        if self.pending_install.is_some() {
+            return error_event("Another installation is already in progress");
+        }
+        let manager = self.runtimes.clone();
+        let adapter = match manager.adapter(runtime_type) {
+            Ok(adapter) => adapter,
+            Err(error) => return error_event(format!("Unsupported runtime: {error}")),
+        };
+        let manifest = match runtime_mgr::manifest_for(runtime_type) {
+            Some(manifest) => manifest,
+            None => return error_event("No manifest available for this runtime"),
+        };
+        if manifest.versions.is_empty() {
+            let note = manifest
+                .managed_install_note
+                .clone()
+                .unwrap_or_else(|| "No managed package is published for this runtime.".to_string());
+            return error_event(format!(
+                "Managed install is not available for {}: {}",
+                adapter.display_name(),
+                note
+            ));
+        }
+        let version = if requested_version.trim().is_empty() {
+            manifest
+                .latest_version()
+                .map(|version| version.version.clone())
+                .unwrap_or_default()
+        } else {
+            requested_version
+        };
+        let manifest_version = match manifest.find_version(&version) {
+            Some(version) => version,
+            None => return error_event(format!("Version {version} not found in manifest")),
+        };
+        let key = runtime_mgr::platform_key(&self.platform);
+        let Some(artifact) = manifest_version.artifacts.get(&key) else {
+            return error_event(format!(
+                "No managed package is available for platform {key}"
+            ));
+        };
+        let already_installed = self
+            .db
+            .runtimes()
+            .find_by_type(runtime_type)
+            .map(|list| {
+                list.iter().any(|runtime| {
+                    runtime.source == InstallSource::Managed
+                        && runtime.version == manifest_version.version
+                })
+            })
+            .unwrap_or(false);
+        if already_installed {
+            let mut events = vec![AppEvent::NoticeOccurred {
+                message: format!(
+                    "{} {} is already installed",
+                    adapter.display_name(),
+                    manifest_version.version
+                ),
+            }];
+            events.extend(self.state_events());
+            return events;
+        }
+        let size_bytes = artifact.size_bytes;
+        let label = format!(
+            "Downloading {} {}",
+            adapter.display_name(),
+            manifest_version.version
+        );
+        let cancel = CancelToken::new();
+        let progress = Arc::new(Mutex::new(InstallProgress {
+            bytes: 0,
+            total: size_bytes,
+            label: label.clone(),
+        }));
+        let (tx, rx) = oneshot::channel();
+        let manager_task = manager.clone();
+        let progress_task = progress.clone();
+        let cancel_task = cancel.clone();
+        let version_task = manifest_version.version.clone();
+        tokio::spawn(async move {
+            let mut on_progress = |update: DownloadProgress| {
+                if let Ok(mut guard) = progress_task.lock() {
+                    guard.bytes = update.bytes_downloaded;
+                    guard.total = update.total_bytes;
+                }
+            };
+            let result = manager_task
+                .install_managed(
+                    runtime_type,
+                    Some(&version_task),
+                    cancel_task,
+                    &mut on_progress,
+                )
+                .await;
+            let _ = tx.send(
+                result
+                    .map(InstallResult::Runtime)
+                    .map_err(|error| error.to_string()),
+            );
+        });
+        self.pending_install = Some(PendingInstall {
+            cancel,
+            progress,
+            result_rx: rx,
+            last_reported_bytes: u64::MAX,
+            last_reported_total: None,
+        });
+        vec![AppEvent::OperationProgress {
+            operation: label,
+            current: 0,
+            total: size_bytes,
+        }]
+    }
+
+    fn set_default_runtime_impl(&mut self, id: &str) -> Vec<AppEvent> {
+        let mut runtime = match self.db.runtimes().find_by_id(id) {
+            Ok(Some(runtime)) => runtime,
+            Ok(None) => return error_event(format!("Runtime '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load runtime: {error}")),
+        };
+        let manager = self.runtimes.clone();
+        let adapter = match manager.adapter(runtime.runtime_type) {
+            Ok(adapter) => adapter,
+            Err(error) => return error_event(format!("Unsupported runtime: {error}")),
+        };
+        let now = now_rfc3339();
+        match adapter.validate_executable(Path::new(&runtime.executable_path)) {
+            Ok(validated) => {
+                runtime.version = validated.version;
+                runtime.validation_status = ValidationStatus::Valid;
+                runtime.last_validated_at = Some(now.clone());
+                runtime.updated_at = now;
+                if let Err(error) = self.db.runtimes().upsert(&runtime) {
+                    return error_event(format!("Failed to update runtime: {error}"));
+                }
+            }
+            Err(error) => {
+                runtime.validation_status = ValidationStatus::Invalid;
+                runtime.last_validated_at = Some(now.clone());
+                runtime.updated_at = now;
+                let _ = self.db.runtimes().upsert(&runtime);
+                return error_event(format!(
+                    "Cannot set {} as default: {}",
+                    runtime.name(),
+                    error
+                ));
+            }
+        }
+        match self
+            .db
+            .runtimes()
+            .set_default(runtime.runtime_type, &runtime.id)
+        {
+            Ok(true) => {
+                let mut events = vec![AppEvent::NoticeOccurred {
+                    message: format!(
+                        "Default {} set to {}",
+                        runtime.runtime_type.display_name(),
+                        runtime.version
+                    ),
+                }];
+                events.extend(self.state_events());
+                events
+            }
+            Ok(false) => error_event(format!("Runtime '{id}' was not found")),
+            Err(error) => error_event(format!("Failed to set default runtime: {error}")),
+        }
+    }
+
+    fn remove_runtime_impl(&mut self, id: &str, confirmed: bool) -> Vec<AppEvent> {
+        if !confirmed {
+            return error_event("Removing a runtime requires explicit confirmation");
+        }
+        let runtime = match self.db.runtimes().find_by_id(id) {
+            Ok(Some(runtime)) => runtime,
+            Ok(None) => return error_event(format!("Runtime '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load runtime: {error}")),
+        };
+        let install_dir = runtime
+            .install_dir
+            .as_deref()
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from);
+
+        // Refuse to remove a runtime that a running service or process is using.
+        if let Some(dir) = &install_dir {
+            if let Ok(services) = self.db.services().list() {
+                for service in services {
+                    let service_active = matches!(
+                        service.status,
+                        ServiceStatus::Running | ServiceStatus::Starting | ServiceStatus::Stopping
+                    ) || self.active_record_for(&service.id).is_some();
+                    if service_active && path_is_within(Path::new(&service.binary_path), dir) {
+                        return error_event(format!(
+                            "Cannot remove {}: {} is using it (binary {}). Stop the service first.",
+                            runtime.name(),
+                            service.name,
+                            service.binary_path
+                        ));
+                    }
+                }
+            }
+            if let Ok(active) = self.db.processes().find_active() {
+                for record in active {
+                    if path_is_within(Path::new(&record.executable_path), dir) {
+                        return error_event(format!(
+                            "Cannot remove {}: it is used by a running process (PID {}). Stop it first.",
+                            runtime.name(),
+                            record.pid
+                        ));
+                    }
+                }
+            }
+            // Tahap 3 will also check `project_runtimes` references here.
+        }
+
+        if let Err(error) = self.db.runtimes().delete(id) {
+            return error_event(format!("Failed to delete runtime record: {error}"));
+        }
+        if runtime.is_default {
+            // Keep a default of this type when other versions remain.
+            if let Ok(remaining) = self.db.runtimes().find_by_type(runtime.runtime_type) {
+                if let Some(next) = remaining
+                    .iter()
+                    .find(|other| other.validation_status == ValidationStatus::Valid)
+                    .or_else(|| remaining.first())
+                {
+                    let _ = self
+                        .db
+                        .runtimes()
+                        .set_default(runtime.runtime_type, &next.id);
+                }
+            }
+        }
+
+        let mut notes = Vec::new();
+        if runtime.source == InstallSource::Managed {
+            if let Some(dir) = &install_dir {
+                if dir.starts_with(&self.dirs.runtimes) {
+                    let still_used = self
+                        .db
+                        .runtimes()
+                        .list()
+                        .map(|list| {
+                            list.iter().any(|other| {
+                                other.install_dir.as_deref() == runtime.install_dir.as_deref()
+                            })
+                        })
+                        .unwrap_or(true);
+                    if !still_used && dir.exists() {
+                        if let Err(error) = std::fs::remove_dir_all(dir) {
+                            notes.push(format!(
+                                "Failed to delete managed runtime directory {}: {error}",
+                                dir.display()
+                            ));
+                        }
+                    }
+                } else if dir.exists() {
+                    notes.push(format!(
+                        "Runtime directory {} is outside Devora's runtimes directory and was left untouched",
+                        dir.display()
+                    ));
+                }
+            }
+        }
+
+        let mut events = vec![AppEvent::NoticeOccurred {
+            message: format!("{} removed", runtime.name()),
+        }];
+        for note in notes {
+            events.push(AppEvent::NoticeOccurred { message: note });
+        }
+        events.extend(self.state_events());
+        events
+    }
+
+    async fn reload_service_impl(&mut self, id: &str) -> Vec<AppEvent> {
+        let instance = match self.db.services().find_by_id(id) {
+            Ok(Some(instance)) => instance,
+            Ok(None) => return error_event(format!("Service instance '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load service: {error}")),
+        };
+        let Some(record) = self.active_record_for(id) else {
+            return error_event(format!("{} is not running", instance.name));
+        };
+        let detail = match devora_platform::process::verify_process(
+            record.pid,
+            record.process_start_token.as_deref(),
+            Some(&record.executable_path),
+        ) {
+            ProcessMatch::Alive => None,
+            ProcessMatch::Dead => Some("PID is gone".to_string()),
+            ProcessMatch::Mismatch { reason } => Some(reason),
+        };
+        if let Some(detail) = detail {
+            return error_event(format!(
+                "{} is not running (PID {}): {}",
+                instance.name, record.pid, detail
+            ));
+        }
+        let manager = self.services.clone();
+        let adapter = match manager.adapter(instance.service_type) {
+            Ok(adapter) => adapter,
+            Err(error) => return error_event(format!("Unsupported service: {error}")),
+        };
+        let Some(reload) = adapter.reload_command(&instance) else {
+            return error_event(format!("{} does not support reload", instance.name));
+        };
+        let mut command = tokio::process::Command::new(&reload.program);
+        command
+            .args(&reload.args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let output = match tokio::time::timeout(Duration::from_secs(10), command.output()).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) => {
+                return error_event(format!(
+                    "Failed to run reload command {}: {error}",
+                    reload.program.display()
+                ))
+            }
+            Err(_) => {
+                return error_event(format!("Reload command for {} timed out", instance.name))
+            }
+        };
+        if !output.status.success() {
+            let detail = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let detail = detail.trim();
+            return error_event(format!(
+                "Failed to reload {} ({}): {}",
+                instance.name,
+                output.status,
+                if detail.is_empty() {
+                    "no output"
+                } else {
+                    detail
+                }
+            ));
+        }
+        let mut events = vec![AppEvent::NoticeOccurred {
+            message: format!("{} reloaded", instance.name),
+        }];
+        events.extend(self.state_events());
+        events
     }
 
     fn remove_service_impl(&mut self, id: &str, delete_data: bool) -> Vec<AppEvent> {
@@ -1167,7 +1820,7 @@ impl AppCore {
 
     fn state_events(&self) -> Vec<AppEvent> {
         match self.snapshot() {
-            Ok(state) => vec![AppEvent::StateUpdated(state)],
+            Ok(state) => vec![AppEvent::StateUpdated(Box::new(state))],
             Err(error) => error_event(format!("Failed to refresh state: {error}")),
         }
     }
@@ -1191,5 +1844,16 @@ fn same_path(a: &str, b: &Path) -> bool {
     match (a_path.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
+    }
+}
+
+/// True when `candidate` is equal to or inside `dir` (canonicalized when
+/// possible, lexical otherwise).
+fn path_is_within(candidate: &Path, dir: &Path) -> bool {
+    let candidate_canon = candidate.canonicalize();
+    let dir_canon = dir.canonicalize();
+    match (candidate_canon, dir_canon) {
+        (Ok(candidate), Ok(dir)) => candidate.starts_with(dir),
+        _ => candidate.starts_with(dir),
     }
 }

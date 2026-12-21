@@ -83,3 +83,58 @@ pub fn source_hint_for(path: &Path, default: &str) -> String {
         default.to_string()
     }
 }
+
+/// Extract a `major.minor[.patch]` version from the first token that has one.
+///
+/// Handles outputs such as `nginx version: nginx/1.31.11`,
+/// `mysqld  Ver 8.4.3 for ...`, and `mariadbd  Ver 11.4.5-MariaDB, ...`.
+pub fn parse_version(raw: &str) -> Option<String> {
+    for token in raw.split_whitespace() {
+        let candidate = token.rsplit('/').next().unwrap_or(token);
+        let trimmed = candidate
+            .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != 'v' && c != 'V');
+        let candidate = trimmed
+            .strip_prefix('v')
+            .or_else(|| trimmed.strip_prefix('V'))
+            .unwrap_or(trimmed);
+        let clean: String = candidate
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let clean = clean.trim_end_matches('.').to_string();
+        let mut parts = clean.split('.');
+        let major = parts.next().unwrap_or("");
+        let minor = parts.next().unwrap_or("");
+        if !major.is_empty()
+            && major.chars().all(|c| c.is_ascii_digit())
+            && !minor.is_empty()
+            && minor.chars().all(|c| c.is_ascii_digit())
+        {
+            return Some(clean);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_versions_from_nginx_and_mysql_outputs() {
+        assert_eq!(
+            parse_version("nginx version: nginx/1.31.11").as_deref(),
+            Some("1.31.11")
+        );
+        assert_eq!(
+            parse_version("mysqld  Ver 8.4.3 for macos14.0 on arm64 (Homebrew)").as_deref(),
+            Some("8.4.3")
+        );
+        assert_eq!(
+            parse_version("mariadbd  Ver 13.1.2-MariaDB for osx10.21 on arm64 (Homebrew)")
+                .as_deref(),
+            Some("13.1.2")
+        );
+        assert_eq!(parse_version("no version here"), None);
+    }
+}

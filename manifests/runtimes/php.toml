@@ -1,0 +1,22 @@
+id = "php"
+name = "PHP"
+description = "PHP runtime. Devora detects existing installations and offers official Windows builds as managed versions."
+managed_install_note = "Managed PHP install is offered only on Windows using official windows.php.net builds. On macOS and Linux, PHP has no official portable archive, so Devora detects existing installations (Homebrew, system packages, PATH) and does not redistribute PHP binaries there."
+
+[[versions]]
+version = "8.4.29"
+
+[versions.artifacts.windows-x86_64]
+url = "https://windows.php.net/downloads/releases/php-8.4.29-Win32-vs17-x64.zip"
+sha256 = "d330ec78316846eb34635bd4f84f0faac78245127e07fab78448478a7ee2b1d6"
+archive = "zip"
+binary = "php.exe"
+
+[[versions]]
+version = "8.3.38"
+
+[versions.artifacts.windows-x86_64]
+url = "https://windows.php.net/downloads/releases/php-8.3.38-Win32-vs16-x64.zip"
+sha256 = "302f54e27d56df546f88ed684263d0197a5c2aa091fa09499125058a06d047a7"
+archive = "zip"
+binary = "php.exe"

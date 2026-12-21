@@ -1,0 +1,14 @@
+id = "nginx"
+name = "Nginx"
+description = "Web server and reverse proxy."
+managed_install_note = "Official nginx.org Windows builds are offered for Windows. On macOS and Linux, nginx has no official portable binary archive; install it with Homebrew or system packages and register the detected installation."
+
+[[versions]]
+version = "1.30.9"
+
+[versions.artifacts.windows-x86_64]
+url = "https://nginx.org/download/nginx-1.30.9.zip"
+sha256 = "db2abd0f1a9fcee92a07ecaeb929a721fe40efe1171ea8cecb3317297791559a"
+archive = "zip"
+binary = "nginx.exe"
+size_bytes = 2777101

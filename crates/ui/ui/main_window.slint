@@ -1,8 +1,10 @@
 import { Theme } from "theme.slint";
 import { Sidebar } from "components/sidebar.slint";
 import {
+    AddRuntimeDialog,
     AddServiceDialog,
     ConfirmRemoveDialog,
+    ConfirmRemoveRuntimeDialog,
     EditPortsDialog,
     LogViewerPanel,
 } from "components/dialogs.slint";
@@ -12,7 +14,15 @@ import { RuntimesView } from "views/runtimes.slint";
 import { ProjectsView } from "views/projects.slint";
 import { PortsView } from "views/ports.slint";
 import { SettingsView } from "views/settings.slint";
-import { DetectedRow, ManagedOption, PortRow, ServiceRow } from "models.slint";
+import {
+    DetectedRow,
+    DetectedRuntimeRow,
+    ManagedOption,
+    PortRow,
+    RuntimeManagedOption,
+    RuntimeRow,
+    ServiceRow,
+} from "models.slint";
 import { Button } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
@@ -39,6 +49,12 @@ export component MainWindow inherits Window {
     in property <[DetectedRow]> detected-services;
     in property <[ManagedOption]> managed-options;
     in property <[PortRow]> port-rows;
+
+    // Tahap 2 state
+    in property <[RuntimeRow]> runtimes;
+    in property <[DetectedRuntimeRow]> detected-runtimes;
+    in property <[RuntimeManagedOption]> runtime-managed;
+
     in property <bool> installing: false;
     in property <string> install-label: "";
     in property <float> install-progress: 0.0;
@@ -70,6 +86,12 @@ export component MainWindow inherits Window {
     in-out property <string> remove-source: "";
     in-out property <string> remove-data-dir: "";
     in-out property <bool> remove-has-data-dir: false;
+    in-out property <bool> show-add-runtime-dialog: false;
+    in-out property <bool> show-remove-runtime: false;
+    in-out property <string> remove-runtime-id: "";
+    in-out property <string> remove-runtime-name: "";
+    in-out property <string> remove-runtime-source: "";
+    in-out property <string> remove-runtime-install-dir: "";
 
     // Existing callbacks
     callback open-logs-folder();
@@ -92,6 +114,14 @@ export component MainWindow inherits Window {
     callback open-web-ui(string);
     callback check-port(string);
     callback refresh-ports();
+
+    // Tahap 2 callbacks
+    callback reload-service(string);
+    callback scan-runtimes();
+    callback register-runtime(string, string);
+    callback install-runtime(string, string);
+    callback set-default-runtime(string);
+    callback remove-runtime(string);
 
     HorizontalLayout {
         Sidebar {
@@ -136,6 +166,7 @@ export component MainWindow inherits Window {
                 stop-service(id) => { root.stop-service(id); }
                 force-stop-service(id) => { root.force-stop-service(id); }
                 restart-service(id) => { root.restart-service(id); }
+                reload-service(id) => { root.reload-service(id); }
                 request-logs(id) => {
                     root.log-service-id = id;
                     root.log-service-name = "";
@@ -166,7 +197,35 @@ export component MainWindow inherits Window {
                 open-web-ui(id) => { root.open-web-ui(id); }
                 cancel-install() => { root.cancel-install(); }
             }
-            if root.current-page == 2 : RuntimesView { }
+            if root.current-page == 2 : RuntimesView {
+                runtimes: root.runtimes;
+                detected-runtimes: root.detected-runtimes;
+                runtime-managed: root.runtime-managed;
+                installing: root.installing;
+                install-label: root.install-label;
+                install-progress: root.install-progress;
+                install-detail: root.install-detail;
+                open-add-dialog() => {
+                    root.show-add-runtime-dialog = true;
+                    root.scan-runtimes();
+                }
+                scan-runtimes() => { root.scan-runtimes(); }
+                register-runtime(runtime-type, executable-path) => {
+                    root.register-runtime(runtime-type, executable-path);
+                }
+                install-runtime(runtime-type, version) => {
+                    root.install-runtime(runtime-type, version);
+                }
+                cancel-install() => { root.cancel-install(); }
+                set-default-runtime(id) => { root.set-default-runtime(id); }
+                request-remove-runtime(id, name, source, install-dir) => {
+                    root.remove-runtime-id = id;
+                    root.remove-runtime-name = name;
+                    root.remove-runtime-source = source;
+                    root.remove-runtime-install-dir = install-dir;
+                    root.show-remove-runtime = true;
+                }
+            }
             if root.current-page == 3 : ProjectsView { }
             if root.current-page == 4 : PortsView {
                 ports: root.port-rows;
@@ -354,6 +413,57 @@ export component MainWindow inherits Window {
                     confirm(delete-data) => {
                         root.remove-service(root.remove-id, delete-data);
                         root.show-remove = false;
+                    }
+                }
+            }
+
+            // Add / Detect Runtime dialog overlay
+            if root.show-add-runtime-dialog : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                background: #00000055;
+
+                AddRuntimeDialog {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    detected: root.detected-runtimes;
+                    managed: root.runtime-managed;
+                    downloading: root.installing;
+                    progress-label: root.install-label;
+                    progress-fraction: root.install-progress;
+                    progress-detail: root.install-detail;
+                    close() => { root.show-add-runtime-dialog = false; }
+                    scan() => { root.scan-runtimes(); }
+                    register(runtime-type, executable-path) => {
+                        root.register-runtime(runtime-type, executable-path);
+                    }
+                    install(runtime-type, version) => {
+                        root.install-runtime(runtime-type, version);
+                    }
+                    cancel-install() => { root.cancel-install(); }
+                }
+            }
+
+            // Confirm remove runtime overlay
+            if root.show-remove-runtime : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                background: #00000055;
+
+                ConfirmRemoveRuntimeDialog {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    runtime-name: root.remove-runtime-name;
+                    source: root.remove-runtime-source;
+                    install-dir: root.remove-runtime-install-dir;
+                    cancel() => { root.show-remove-runtime = false; }
+                    confirm() => {
+                        root.remove-runtime(root.remove-runtime-id);
+                        root.show-remove-runtime = false;
                     }
                 }
             }

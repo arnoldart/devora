@@ -19,11 +19,11 @@ use devora_downloader::{
 };
 use devora_platform::AppDirectories;
 
-pub use adapters::{MailpitAdapter, PostgresqlAdapter};
+pub use adapters::{MailpitAdapter, MariadbAdapter, MysqlAdapter, NginxAdapter, PostgresqlAdapter};
 pub use manifest::{
     manifest_for, platform_key, ArtifactFormat, ManifestArtifact, ManifestVersion, ServiceManifest,
 };
-pub use types::{DetectedService, HealthStatus, ServiceAdapter, ServiceVersion};
+pub use types::{DetectedService, HealthStatus, ReloadCommand, ServiceAdapter, ServiceVersion};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceError {
@@ -87,8 +87,13 @@ pub struct ServiceManager {
 
 impl ServiceManager {
     pub fn new(dirs: AppDirectories, platform: PlatformInfo) -> Self {
-        let adapters: Vec<Box<dyn ServiceAdapter>> =
-            vec![Box::new(MailpitAdapter), Box::new(PostgresqlAdapter)];
+        let adapters: Vec<Box<dyn ServiceAdapter>> = vec![
+            Box::new(MailpitAdapter),
+            Box::new(PostgresqlAdapter),
+            Box::new(NginxAdapter),
+            Box::new(MysqlAdapter),
+            Box::new(MariadbAdapter),
+        ];
         Self {
             adapters: Arc::new(adapters),
             dirs,
@@ -174,6 +179,10 @@ impl ServiceManager {
         let config_path = match service_type {
             ServiceType::Postgresql => {
                 Some(data_dir.join("devora.conf").to_string_lossy().to_string())
+            }
+            ServiceType::Nginx => Some(data_dir.join("nginx.conf").to_string_lossy().to_string()),
+            ServiceType::Mysql | ServiceType::Mariadb => {
+                Some(data_dir.join("my.cnf").to_string_lossy().to_string())
             }
             _ => None,
         };
@@ -318,7 +327,8 @@ impl ServiceManager {
 
         let install_result = (|| -> Result<String, ServiceError> {
             devora_archive::extract(&downloaded.path, &extract_dir)?;
-            let extracted_binary = extract_dir.join(binary_rel);
+            let root = resolve_extracted_root(&extract_dir);
+            let extracted_binary = root.join(binary_rel);
             ensure_executable(&extracted_binary)?;
             let validated = adapter.validate_binary(&extracted_binary)?;
             if let Some(parent) = target_dir.parent() {
@@ -327,11 +337,11 @@ impl ServiceManager {
             if target_dir.exists() {
                 std::fs::remove_dir_all(target_dir)?;
             }
-            match std::fs::rename(&extract_dir, target_dir) {
+            match std::fs::rename(&root, target_dir) {
                 Ok(()) => {}
                 Err(_) => {
-                    copy_dir_all(&extract_dir, target_dir)?;
-                    std::fs::remove_dir_all(&extract_dir)?;
+                    copy_dir_all(&root, target_dir)?;
+                    std::fs::remove_dir_all(&root)?;
                 }
             }
             Ok(validated.version)
@@ -339,6 +349,23 @@ impl ServiceManager {
 
         let _ = std::fs::remove_dir_all(&downloaded.staging_dir);
         install_result
+    }
+}
+
+/// Archives such as the official nginx Windows zip wrap everything in a
+/// single top-level directory; treat that directory as the install root.
+fn resolve_extracted_root(extract_dir: &Path) -> PathBuf {
+    let Ok(entries) = std::fs::read_dir(extract_dir) else {
+        return extract_dir.to_path_buf();
+    };
+    let entries: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    if entries.len() == 1 && entries[0].is_dir() {
+        entries
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| extract_dir.to_path_buf())
+    } else {
+        extract_dir.to_path_buf()
     }
 }
 

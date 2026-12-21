@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use devora_domain::{InstallSource, PlatformInfo, ServicePort, ServiceStatus, ServiceType};
+use devora_domain::{
+    InstallSource, PlatformInfo, RuntimeType, ServicePort, ServiceStatus, ServiceType,
+    ValidationStatus,
+};
 
 /// Per-service row rendered on the Services page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +23,7 @@ pub struct ServiceView {
     pub web_ui_url: String,
     pub connection_uri: String,
     pub pid: Option<u32>,
+    pub can_reload: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +59,45 @@ pub struct PortRowView {
     pub in_use: bool,
 }
 
+/// Registered runtime row rendered on the Runtimes page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeView {
+    pub id: String,
+    pub runtime_type: RuntimeType,
+    pub name: String,
+    pub version: String,
+    pub source: InstallSource,
+    pub executable_path: String,
+    pub install_dir: String,
+    pub os: String,
+    pub arch: String,
+    pub is_default: bool,
+    pub validation_status: ValidationStatus,
+    pub last_validated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetectedRuntimeView {
+    pub runtime_type: RuntimeType,
+    pub name: String,
+    pub version: String,
+    pub executable_path: String,
+    pub install_dir: String,
+    pub source_hint: String,
+    pub available_binaries: String,
+    pub registered: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeManagedOptionView {
+    pub runtime_type: RuntimeType,
+    pub name: String,
+    pub version: String,
+    pub size_bytes: Option<u64>,
+    pub available: bool,
+    pub note: String,
+}
+
 /// Immutable snapshot of the state the UI needs to render.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppState {
@@ -72,12 +115,15 @@ pub struct AppState {
     pub detected_services: Vec<DetectedServiceView>,
     pub managed_options: Vec<ManagedOptionView>,
     pub port_rows: Vec<PortRowView>,
+    pub runtimes: Vec<RuntimeView>,
+    pub detected_runtimes: Vec<DetectedRuntimeView>,
+    pub runtime_managed_options: Vec<RuntimeManagedOptionView>,
 }
 
 /// Events emitted by the core back to the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEvent {
-    StateUpdated(AppState),
+    StateUpdated(Box<AppState>),
     OperationProgress {
         operation: String,
         current: u64,

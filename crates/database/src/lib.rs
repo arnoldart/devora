@@ -9,7 +9,9 @@ use std::path::Path;
 use rusqlite::Connection;
 
 pub use error::DatabaseError;
-pub use repositories::{ProcessRepository, ServiceRepository, SettingsRepository};
+pub use repositories::{
+    ProcessRepository, RuntimeRepository, ServiceRepository, SettingsRepository,
+};
 
 pub struct Database {
     conn: Connection,
@@ -62,5 +64,9 @@ impl Database {
 
     pub fn processes(&self) -> ProcessRepository<'_> {
         ProcessRepository::new(&self.conn)
+    }
+
+    pub fn runtimes(&self) -> RuntimeRepository<'_> {
+        RuntimeRepository::new(&self.conn)
     }
 }

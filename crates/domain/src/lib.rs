@@ -6,12 +6,14 @@
 mod error;
 mod platform;
 mod process;
+mod runtime;
 mod service;
 mod setting;
 
 pub use error::DomainError;
 pub use platform::{Arch, OsKind, PlatformInfo};
 pub use process::{ProcessRecord, ProcessStatus};
+pub use runtime::{RuntimeInstallation, RuntimeType, ValidationStatus};
 pub use service::{
     InstallSource, PortProtocol, ServiceInstance, ServicePort, ServiceStatus, ServiceType,
 };

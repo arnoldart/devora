@@ -13,11 +13,18 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "0001_init",
-    sql: include_str!("../../../migrations/0001_init.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "0001_init",
+        sql: include_str!("../../../migrations/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_runtimes",
+        sql: include_str!("../../../migrations/0002_runtimes.sql"),
+    },
+];
 
 /// Run all pending migrations, each inside its own transaction. Idempotent.
 pub(crate) fn run(conn: &Connection) -> Result<(), DatabaseError> {

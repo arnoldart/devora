@@ -13,6 +13,7 @@ devora-downloader = { workspace = true }
 devora-network-manager = { workspace = true }
 devora-platform = { workspace = true }
 devora-process-manager = { workspace = true }
+devora-runtime-manager = { workspace = true }
 devora-service-manager = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

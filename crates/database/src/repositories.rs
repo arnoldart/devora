@@ -1,6 +1,6 @@
 use devora_domain::{
-    AppSetting, InstallSource, ProcessRecord, ProcessStatus, ServiceInstance, ServicePort,
-    ServiceStatus, ServiceType,
+    AppSetting, InstallSource, ProcessRecord, ProcessStatus, RuntimeInstallation, RuntimeType,
+    ServiceInstance, ServicePort, ServiceStatus, ServiceType, ValidationStatus,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -382,5 +382,203 @@ impl<'a> ProcessRepository<'a> {
             params![owner_type, owner_id],
         )?;
         Ok(deleted)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Runtimes
+// ---------------------------------------------------------------------------
+
+pub struct RuntimeRepository<'a> {
+    conn: &'a Connection,
+}
+
+struct RuntimeRow {
+    id: String,
+    runtime_type: String,
+    version: String,
+    source: String,
+    executable_path: String,
+    install_dir: Option<String>,
+    os: String,
+    arch: String,
+    is_default: bool,
+    validation_status: String,
+    last_validated_at: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+const RUNTIME_COLUMNS: &str = "id, runtime_type, version, source, executable_path, install_dir, \
+     os, arch, is_default, validation_status, last_validated_at, created_at, updated_at";
+
+impl RuntimeRow {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            runtime_type: row.get(1)?,
+            version: row.get(2)?,
+            source: row.get(3)?,
+            executable_path: row.get(4)?,
+            install_dir: row.get(5)?,
+            os: row.get(6)?,
+            arch: row.get(7)?,
+            is_default: row.get::<_, i64>(8)? != 0,
+            validation_status: row.get(9)?,
+            last_validated_at: row.get(10)?,
+            created_at: row.get(11)?,
+            updated_at: row.get(12)?,
+        })
+    }
+
+    fn into_domain(self) -> Result<RuntimeInstallation, DatabaseError> {
+        let runtime_type = parse_column("runtime_type", self.runtime_type, RuntimeType::parse)?;
+        let source = parse_column("source", self.source, InstallSource::parse)?;
+        let validation_status = parse_column(
+            "validation_status",
+            self.validation_status,
+            ValidationStatus::parse,
+        )?;
+        Ok(RuntimeInstallation {
+            id: self.id,
+            runtime_type,
+            version: self.version,
+            source,
+            executable_path: self.executable_path,
+            install_dir: self.install_dir,
+            os: self.os,
+            arch: self.arch,
+            is_default: self.is_default,
+            validation_status,
+            last_validated_at: self.last_validated_at,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+impl<'a> RuntimeRepository<'a> {
+    pub(crate) fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn upsert(&self, runtime: &RuntimeInstallation) -> Result<(), DatabaseError> {
+        self.conn.execute(
+            "INSERT INTO runtime_installations (
+                 id, runtime_type, version, source, executable_path, install_dir,
+                 os, arch, is_default, validation_status, last_validated_at,
+                 created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(id) DO UPDATE SET
+                 runtime_type = excluded.runtime_type,
+                 version = excluded.version,
+                 source = excluded.source,
+                 executable_path = excluded.executable_path,
+                 install_dir = excluded.install_dir,
+                 os = excluded.os,
+                 arch = excluded.arch,
+                 is_default = excluded.is_default,
+                 validation_status = excluded.validation_status,
+                 last_validated_at = excluded.last_validated_at,
+                 updated_at = excluded.updated_at",
+            params![
+                runtime.id,
+                runtime.runtime_type.as_str(),
+                runtime.version,
+                runtime.source.as_str(),
+                runtime.executable_path,
+                runtime.install_dir,
+                runtime.os,
+                runtime.arch,
+                i64::from(runtime.is_default),
+                runtime.validation_status.as_str(),
+                runtime.last_validated_at,
+                runtime.created_at,
+                runtime.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list(&self) -> Result<Vec<RuntimeInstallation>, DatabaseError> {
+        let sql = format!(
+            "SELECT {RUNTIME_COLUMNS} FROM runtime_installations
+             ORDER BY runtime_type, version, id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], RuntimeRow::from_row)?;
+        let raw = rows.collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter().map(RuntimeRow::into_domain).collect()
+    }
+
+    pub fn find_by_id(&self, id: &str) -> Result<Option<RuntimeInstallation>, DatabaseError> {
+        let sql = format!("SELECT {RUNTIME_COLUMNS} FROM runtime_installations WHERE id = ?1");
+        let row = self
+            .conn
+            .query_row(&sql, [id], RuntimeRow::from_row)
+            .optional()?;
+        row.map(RuntimeRow::into_domain).transpose()
+    }
+
+    pub fn find_by_type(
+        &self,
+        runtime_type: RuntimeType,
+    ) -> Result<Vec<RuntimeInstallation>, DatabaseError> {
+        let sql = format!(
+            "SELECT {RUNTIME_COLUMNS} FROM runtime_installations
+             WHERE runtime_type = ?1 ORDER BY version, id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([runtime_type.as_str()], RuntimeRow::from_row)?;
+        let raw = rows.collect::<Result<Vec<_>, _>>()?;
+        raw.into_iter().map(RuntimeRow::into_domain).collect()
+    }
+
+    /// Mark `id` as the default runtime for its type, clearing any previous
+    /// default of the same type. Returns false when the runtime does not exist.
+    pub fn set_default(&self, runtime_type: RuntimeType, id: &str) -> Result<bool, DatabaseError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM runtime_installations WHERE id = ?1 AND runtime_type = ?2
+             )",
+            params![id, runtime_type.as_str()],
+            |row| row.get::<_, i64>(0),
+        )? != 0;
+        if !exists {
+            return Ok(false);
+        }
+        let now = now_rfc3339();
+        tx.execute(
+            "UPDATE runtime_installations
+             SET is_default = CASE WHEN id = ?2 THEN 1 ELSE 0 END,
+                 updated_at = ?3
+             WHERE runtime_type = ?1",
+            params![runtime_type.as_str(), id, now],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn set_validation(
+        &self,
+        id: &str,
+        status: ValidationStatus,
+        validated_at: Option<&str>,
+    ) -> Result<bool, DatabaseError> {
+        let updated = self.conn.execute(
+            "UPDATE runtime_installations
+             SET validation_status = ?1, last_validated_at = ?2, updated_at = ?3
+             WHERE id = ?4",
+            params![status.as_str(), validated_at, now_rfc3339(), id],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn delete(&self, id: &str) -> Result<bool, DatabaseError> {
+        let deleted = self
+            .conn
+            .execute("DELETE FROM runtime_installations WHERE id = ?1", [id])?;
+        Ok(deleted > 0)
     }
 }

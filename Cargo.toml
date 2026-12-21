@@ -12,6 +12,7 @@ members = [
     "crates/network-manager",
     "crates/platform",
     "crates/process-manager",
+    "crates/runtime-manager",
     "crates/service-manager",
     "crates/ui",
 ]
@@ -33,6 +34,7 @@ devora-logging = { path = "crates/logging" }
 devora-network-manager = { path = "crates/network-manager" }
 devora-platform = { path = "crates/platform" }
 devora-process-manager = { path = "crates/process-manager" }
+devora-runtime-manager = { path = "crates/runtime-manager" }
 devora-service-manager = { path = "crates/service-manager" }
 devora-ui = { path = "crates/ui" }
 

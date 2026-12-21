@@ -117,15 +117,26 @@ pub fn process_executable(pid: u32) -> Option<PathBuf> {
 
     #[cfg(target_os = "macos")]
     {
-        let output = std::process::Command::new("ps")
-            .args(["-o", "comm=", "-p", &pid.to_string()])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
+        // `ps -o comm=` returns the (possibly rewritten) process title for
+        // processes such as nginx that call setproctitle, so prefer the
+        // kernel-provided executable path via proc_pidpath.
+        let mut buffer = [0u8; 4096];
+        let len = unsafe {
+            libc::proc_pidpath(
+                pid as libc::pid_t,
+                buffer.as_mut_ptr().cast(),
+                buffer.len() as u32,
+            )
+        };
+        if len > 0 {
+            let path = String::from_utf8_lossy(&buffer[..len as usize])
+                .trim()
+                .to_string();
+            if !path.is_empty() {
+                return Some(PathBuf::from(path));
+            }
         }
-        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        (!path.is_empty()).then(|| PathBuf::from(path))
+        ps_process_title(pid).map(PathBuf::from)
     }
 
     #[cfg(target_os = "linux")]
@@ -193,27 +204,52 @@ pub fn verify_process(
 
     if let Some(expected) = expected_executable {
         if !expected.is_empty() {
-            match process_executable(pid) {
-                Some(actual) if same_executable(&actual, Path::new(expected)) => {}
-                Some(actual) => {
-                    return ProcessMatch::Mismatch {
+            let expected_path = Path::new(expected);
+            let actual = process_executable(pid);
+            let mut matched = actual
+                .as_deref()
+                .map(|actual| same_executable(actual, expected_path))
+                .unwrap_or(false);
+            #[cfg(target_os = "macos")]
+            if !matched {
+                // /bin/sh may exec /bin/bash, so proc_pidpath reports the
+                // exec'd binary while `ps` still reports the spawned path.
+                if let Some(title) = ps_process_title(pid) {
+                    let first = title.split_whitespace().next().unwrap_or(title.as_str());
+                    matched = same_executable(Path::new(first), expected_path);
+                }
+            }
+            if !matched {
+                return match actual {
+                    Some(actual) => ProcessMatch::Mismatch {
                         reason: format!(
                             "executable mismatch (expected {expected:?}, found {:?})",
                             actual.display().to_string()
                         ),
-                    };
-                }
-                None => {
-                    return ProcessMatch::Mismatch {
+                    },
+                    None => ProcessMatch::Mismatch {
                         reason: "unable to read executable path for identity verification"
                             .to_string(),
-                    };
-                }
+                    },
+                };
             }
         }
     }
 
     ProcessMatch::Alive
+}
+
+#[cfg(target_os = "macos")]
+fn ps_process_title(pid: u32) -> Option<String> {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "comm=", "-p", &pid.to_string()])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let title = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!title.is_empty()).then_some(title)
 }
 
 fn same_executable(actual: &Path, expected: &Path) -> bool {

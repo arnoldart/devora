@@ -1,43 +1,362 @@
 import { Theme } from "../theme.slint";
+import { DetectedRuntimeRow, RuntimeManagedOption, RuntimeRow } from "../models.slint";
+import { Button, ScrollView } from "std-widgets.slint";
 
 export component RuntimesView {
+    in property <[RuntimeRow]> runtimes;
+    in property <[DetectedRuntimeRow]> detected-runtimes;
+    in property <[RuntimeManagedOption]> runtime-managed;
+    in property <bool> installing: false;
+    in property <string> install-label: "";
+    in property <float> install-progress: 0.0;
+    in property <string> install-detail: "";
+
+    callback open-add-dialog();
+    callback scan-runtimes();
+    callback register-runtime(string, string);
+    callback install-runtime(string, string);
+    callback cancel-install();
+    callback set-default-runtime(string);
+    callback request-remove-runtime(string, string, string, string);
+
     VerticalLayout {
         padding: Theme.page-padding;
         spacing: 12px;
 
-        Text {
-            text: "Runtimes";
-            font-size: 24px;
-            font-weight: 700;
-            color: Theme.text;
-        }
-        Text {
-            text: "Detect and manage multiple versions of PHP and Node.js.";
-            font-size: 13px;
-            color: Theme.text-muted;
-        }
-
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.border;
+        HorizontalLayout {
+            spacing: 8px;
+            cross-axis-alignment: center;
 
             VerticalLayout {
-                padding: 20px;
-                spacing: 12px;
+                horizontal-stretch: 1;
+                spacing: 2px;
 
                 Text {
-                    text: "Runtime Manager arrives in Tahap 2";
-                    font-size: 14px;
-                    font-weight: 600;
+                    text: "Runtimes";
+                    font-size: 24px;
+                    font-weight: 700;
                     color: Theme.text;
                 }
                 Text {
-                    text: "External installations will be detected read-only, and managed versions will be downloaded with HTTPS and SHA-256 verification into the Devora runtimes directory.";
+                    text: "Detect and manage multiple versions of PHP and Node.js. Setting a default runtime never modifies your system PATH.";
                     font-size: 13px;
                     color: Theme.text-muted;
                     wrap: word-wrap;
+                }
+            }
+            Button {
+                text: "Add / Detect Runtime";
+                clicked => { root.open-add-dialog(); }
+            }
+        }
+
+        if root.installing : Rectangle {
+            background: Theme.accent-soft;
+            border-radius: Theme.radius;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: root.install-label;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Cancel Download";
+                        clicked => { root.cancel-install(); }
+                    }
+                }
+                Rectangle {
+                    height: 8px;
+                    background: Theme.border;
+                    border-radius: 4px;
+
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        height: parent.height;
+                        width: parent.width * root.install-progress;
+                        background: Theme.accent;
+                        border-radius: 4px;
+                    }
+                }
+                Text {
+                    text: root.install-detail;
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: 10px;
+
+                if root.runtimes.length == 0 : Rectangle {
+                    background: Theme.surface;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 10px;
+
+                        Text {
+                            text: "No runtimes registered yet";
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: "Use \"Add / Detect Runtime\" to register an existing PHP or Node.js installation, or install a managed version of Node.js (and PHP on Windows).";
+                            font-size: 13px;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            Button {
+                                text: "Add / Detect Runtime";
+                                clicked => { root.open-add-dialog(); }
+                            }
+                        }
+                    }
+                }
+
+                for runtime in root.runtimes : Rectangle {
+                    background: Theme.surface;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+
+                            Text {
+                                text: runtime.name;
+                                font-size: 16px;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            if runtime.is-default : Rectangle {
+                                height: 22px;
+                                border-radius: 11px;
+                                background: Theme.accent-soft;
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    cross-axis-alignment: center;
+
+                                    Text {
+                                        text: "Default";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: Theme.accent;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: 22px;
+                                border-radius: 11px;
+                                background: Theme.neutral-soft;
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    cross-axis-alignment: center;
+
+                                    Text {
+                                        text: runtime.source == "managed" ? "Managed" : "External";
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: runtime.validation-label;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: runtime.validation-status == "valid"
+                                    ? Theme.success
+                                    : (runtime.validation-status == "invalid" ? Theme.danger : Theme.text-muted);
+                            }
+                            Text {
+                                text: runtime.runtime-type;
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: "v" + runtime.version;
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                            }
+                        }
+
+                        Text {
+                            text: "Executable: " + runtime.executable-path;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            overflow: elide;
+                        }
+                        if runtime.install-dir != "" : Text {
+                            text: "Install dir: " + runtime.install-dir;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            overflow: elide;
+                        }
+                        if runtime.last-validated-at != "" : Text {
+                            text: "Last validated: " + runtime.last-validated-at;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+
+                        if runtime.validation-status == "invalid" : Rectangle {
+                            background: Theme.danger-soft;
+                            border-radius: 6px;
+
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 2px;
+
+                                Text {
+                                    text: "Runtime validation failed";
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    color: Theme.danger;
+                                }
+                                Text {
+                                    text: "The binary is missing, not executable, or failed its version check. Reinstall or register it again before using it as default.";
+                                    font-size: 12px;
+                                    color: Theme.danger;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            cross-axis-alignment: center;
+
+                            if runtime.can-set-default : Button {
+                                text: "Set Default";
+                                clicked => { root.set-default-runtime(runtime.id); }
+                            }
+                            Button {
+                                text: "Remove";
+                                clicked => {
+                                    root.request-remove-runtime(
+                                        runtime.id,
+                                        runtime.name,
+                                        runtime.source,
+                                        runtime.install-dir
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    padding-top: 8px;
+
+                    Text {
+                        text: "Detected on this machine";
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Scan Again";
+                        enabled: !root.installing;
+                        clicked => { root.scan-runtimes(); }
+                    }
+                }
+
+                if root.detected-runtimes.length == 0 : Text {
+                    text: "No PHP or Node.js installation detected in PATH, version managers, or common locations.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+
+                for item in root.detected-runtimes : Rectangle {
+                    background: Theme.surface;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+
+                            Text {
+                                text: item.name + " · " + item.source-hint;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: item.executable-path;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                            if item.available-binaries != "" : Text {
+                                text: "Binaries: " + item.available-binaries;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        if item.registered : Text {
+                            text: "Registered";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.success;
+                        }
+                        if !item.registered : Button {
+                            text: "Register";
+                            enabled: !root.installing;
+                            clicked => { root.register-runtime(item.runtime-type, item.executable-path); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    padding-top: 6px;
+
+                    Text {
+                        text: "Managed versions are installed from \"Add / Detect Runtime\" → Install Managed, with HTTPS download, SHA-256 verification, and progress that can be cancelled.";
+                        font-size: 11px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
                 }
             }
         }

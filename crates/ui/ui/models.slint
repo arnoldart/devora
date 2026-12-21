@@ -26,6 +26,7 @@ export struct ServiceRow {
     can-edit-ports: bool,
     can-open-web-ui: bool,
     can-remove: bool,
+    can-reload: bool,
 }
 
 export struct DetectedRow {
@@ -55,4 +56,39 @@ export struct PortRow {
     owner: string,
     message: string,
     in-use: bool,
+}
+
+export struct RuntimeRow {
+    id: string,
+    runtime-type: string,
+    name: string,
+    version: string,
+    source: string,
+    executable-path: string,
+    install-dir: string,
+    is-default: bool,
+    validation-status: string,
+    validation-label: string,
+    last-validated-at: string,
+    can-set-default: bool,
+}
+
+export struct DetectedRuntimeRow {
+    runtime-type: string,
+    name: string,
+    version: string,
+    executable-path: string,
+    install-dir: string,
+    source-hint: string,
+    available-binaries: string,
+    registered: bool,
+}
+
+export struct RuntimeManagedOption {
+    runtime-type: string,
+    name: string,
+    version: string,
+    size-label: string,
+    available: bool,
+    note: string,
 }
