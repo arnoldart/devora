@@ -16,6 +16,8 @@ devora-process-manager = { workspace = true }
 devora-project-manager = { workspace = true }
 devora-runtime-manager = { workspace = true }
 devora-service-manager = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

@@ -1,0 +1,5 @@
+id = "go"
+name = "Go"
+description = "Go toolchain detected from PATH, Homebrew, or standard installation directories."
+managed_install_note = "Go is currently supported via local detection (Homebrew, official installer, or PATH)."
+versions = []

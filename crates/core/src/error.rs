@@ -13,4 +13,6 @@ pub enum CoreError {
     Service(#[from] ServiceError),
     #[error(transparent)]
     Runtime(#[from] RuntimeError),
+    #[error("{0}")]
+    Message(String),
 }

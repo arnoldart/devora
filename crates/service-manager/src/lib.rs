@@ -19,7 +19,10 @@ use devora_downloader::{
 };
 use devora_platform::AppDirectories;
 
-pub use adapters::{MailpitAdapter, MariadbAdapter, MysqlAdapter, NginxAdapter, PostgresqlAdapter};
+pub use adapters::{
+    ApacheAdapter, MailpitAdapter, MariadbAdapter, MysqlAdapter, NginxAdapter, PostgresqlAdapter,
+    RedisAdapter,
+};
 pub use manifest::{
     manifest_for, platform_key, ArtifactFormat, ManifestArtifact, ManifestVersion, ServiceManifest,
 };
@@ -93,6 +96,8 @@ impl ServiceManager {
             Box::new(NginxAdapter),
             Box::new(MysqlAdapter),
             Box::new(MariadbAdapter),
+            Box::new(RedisAdapter),
+            Box::new(ApacheAdapter),
         ];
         Self {
             adapters: Arc::new(adapters),

@@ -7,6 +7,8 @@ use crate::InstallSource;
 pub enum RuntimeType {
     Php,
     Nodejs,
+    Python,
+    Go,
 }
 
 impl RuntimeType {
@@ -14,6 +16,8 @@ impl RuntimeType {
         match self {
             Self::Php => "php",
             Self::Nodejs => "nodejs",
+            Self::Python => "python",
+            Self::Go => "go",
         }
     }
 
@@ -21,6 +25,8 @@ impl RuntimeType {
         match value {
             "php" => Some(Self::Php),
             "nodejs" => Some(Self::Nodejs),
+            "python" => Some(Self::Python),
+            "go" => Some(Self::Go),
             _ => None,
         }
     }
@@ -29,6 +35,8 @@ impl RuntimeType {
         match self {
             Self::Php => "PHP",
             Self::Nodejs => "Node.js",
+            Self::Python => "Python",
+            Self::Go => "Go",
         }
     }
 }
@@ -90,7 +98,12 @@ mod tests {
 
     #[test]
     fn runtime_type_parsing_roundtrip() {
-        for runtime_type in [RuntimeType::Php, RuntimeType::Nodejs] {
+        for runtime_type in [
+            RuntimeType::Php,
+            RuntimeType::Nodejs,
+            RuntimeType::Python,
+            RuntimeType::Go,
+        ] {
             assert_eq!(
                 RuntimeType::parse(runtime_type.as_str()),
                 Some(runtime_type)

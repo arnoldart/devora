@@ -1,0 +1,5 @@
+id = "python"
+name = "Python"
+description = "Python runtime detected from PATH, Homebrew, pyenv, or system installations."
+managed_install_note = "Python is currently supported via local detection (Homebrew, pyenv, system packages, or PATH)."
+versions = []

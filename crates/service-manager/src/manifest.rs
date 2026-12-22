@@ -8,6 +8,8 @@ const POSTGRESQL_MANIFEST: &str = include_str!("../../../manifests/services/post
 const NGINX_MANIFEST: &str = include_str!("../../../manifests/services/nginx.toml");
 const MYSQL_MANIFEST: &str = include_str!("../../../manifests/services/mysql.toml");
 const MARIADB_MANIFEST: &str = include_str!("../../../manifests/services/mariadb.toml");
+const REDIS_MANIFEST: &str = include_str!("../../../manifests/services/redis.toml");
+const APACHE_MANIFEST: &str = include_str!("../../../manifests/services/apache.toml");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServiceManifest {
@@ -98,6 +100,8 @@ pub fn manifest_for(service_type: ServiceType) -> Option<ServiceManifest> {
         ServiceType::Nginx => NGINX_MANIFEST,
         ServiceType::Mysql => MYSQL_MANIFEST,
         ServiceType::Mariadb => MARIADB_MANIFEST,
+        ServiceType::Redis => REDIS_MANIFEST,
+        ServiceType::Apache => APACHE_MANIFEST,
     };
     toml::from_str(raw).ok()
 }

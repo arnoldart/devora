@@ -5,6 +5,8 @@ use serde::Deserialize;
 
 const NODEJS_MANIFEST: &str = include_str!("../../../manifests/runtimes/nodejs.toml");
 const PHP_MANIFEST: &str = include_str!("../../../manifests/runtimes/php.toml");
+const PYTHON_MANIFEST: &str = include_str!("../../../manifests/runtimes/python.toml");
+const GO_MANIFEST: &str = include_str!("../../../manifests/runtimes/go.toml");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RuntimeManifest {
@@ -81,6 +83,8 @@ pub fn manifest_for(runtime_type: RuntimeType) -> Option<RuntimeManifest> {
     let raw = match runtime_type {
         RuntimeType::Nodejs => NODEJS_MANIFEST,
         RuntimeType::Php => PHP_MANIFEST,
+        RuntimeType::Python => PYTHON_MANIFEST,
+        RuntimeType::Go => GO_MANIFEST,
     };
     toml::from_str(raw).ok()
 }

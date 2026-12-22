@@ -34,6 +34,8 @@ pub enum ServiceType {
     Nginx,
     Mysql,
     Mariadb,
+    Redis,
+    Apache,
 }
 
 impl ServiceType {
@@ -44,6 +46,8 @@ impl ServiceType {
             Self::Nginx => "nginx",
             Self::Mysql => "mysql",
             Self::Mariadb => "mariadb",
+            Self::Redis => "redis",
+            Self::Apache => "apache",
         }
     }
 
@@ -54,6 +58,8 @@ impl ServiceType {
             "nginx" => Some(Self::Nginx),
             "mysql" => Some(Self::Mysql),
             "mariadb" => Some(Self::Mariadb),
+            "redis" => Some(Self::Redis),
+            "apache" => Some(Self::Apache),
             _ => None,
         }
     }
@@ -299,6 +305,8 @@ mod tests {
             ServiceType::Nginx,
             ServiceType::Mysql,
             ServiceType::Mariadb,
+            ServiceType::Redis,
+            ServiceType::Apache,
         ] {
             assert_eq!(
                 ServiceType::parse(service_type.as_str()),

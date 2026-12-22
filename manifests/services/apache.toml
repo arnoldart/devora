@@ -1,0 +1,5 @@
+id = "apache"
+name = "Apache HTTP Server"
+description = "Local HTTP web server (httpd/apache2) managed with an isolated configuration."
+managed_install_note = "Apache is currently supported via local detection (Homebrew, system packages, or PATH)."
+versions = []

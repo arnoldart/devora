@@ -1,0 +1,5 @@
+id = "redis"
+name = "Redis"
+description = "In-memory key-value data store for local caching, queues, and sessions."
+managed_install_note = "Redis is currently supported via local detection (Homebrew, system packages, or PATH)."
+versions = []
