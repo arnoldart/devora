@@ -269,20 +269,22 @@ impl ServiceAdapter for PostgresqlAdapter {
         if !pgdata.join("PG_VERSION").exists() {
             let initdb = bin_dir.join(executable_name("initdb"));
             let pgdata_arg = pgdata.to_string_lossy().to_string();
-            let output = std::process::Command::new(&initdb)
-                .args([
-                    "-D",
-                    &pgdata_arg,
-                    "-U",
-                    SUPERUSER,
-                    "--encoding=UTF8",
-                    "--auth=trust",
-                ])
-                .output()
-                .map_err(|source| ServiceError::Command {
-                    program: initdb.clone(),
-                    source,
-                })?;
+            let mut cmd = std::process::Command::new(&initdb);
+            cmd.args([
+                "-D",
+                &pgdata_arg,
+                "-U",
+                SUPERUSER,
+                "--encoding=UTF8",
+                "--auth=trust",
+            ]);
+            if let Some(locale) = fallback_locale() {
+                cmd.env("LC_ALL", locale);
+            }
+            let output = cmd.output().map_err(|source| ServiceError::Command {
+                program: initdb.clone(),
+                source,
+            })?;
             if !output.status.success() {
                 return Err(ServiceError::CommandFailed {
                     program: initdb,
@@ -330,7 +332,7 @@ impl ServiceAdapter for PostgresqlAdapter {
         let run_dir = Self::socket_dir(instance)?;
         let port = Self::port(instance)
             .ok_or_else(|| ServiceError::MissingPort("PostgreSQL".to_string()))?;
-        let spec = ProcessSpec::new(&instance.binary_path)
+        let mut spec = ProcessSpec::new(&instance.binary_path)
             .arg("-D")
             .arg(pgdata.to_string_lossy().to_string())
             .arg("-p")
@@ -338,6 +340,12 @@ impl ServiceAdapter for PostgresqlAdapter {
             .arg("-k")
             .arg(run_dir.to_string_lossy().to_string())
             .working_dir(base);
+        // When launched as a GUI app on macOS, LC_ALL/LANG may be unset, causing
+        // CoreFoundation/ICU locale lookup to spawn a thread before postmaster forks
+        // ("FATAL: postmaster became multithreaded during startup").
+        if let Some(locale) = fallback_locale() {
+            spec = spec.env("LC_ALL", locale);
+        }
         Ok(spec)
     }
 
@@ -382,6 +390,27 @@ impl ServiceAdapter for PostgresqlAdapter {
             "postgresql://{SUPERUSER}@127.0.0.1:{port}/postgres"
         ))
     }
+}
+
+/// Return a valid `LC_ALL` fallback when the parent GUI environment omits it.
+///
+/// On macOS, PostgreSQL started from a Finder/Dock app without `LC_ALL` triggers
+/// a multithreaded CoreFoundation lookup during startup and aborts with
+/// `FATAL: postmaster became multithreaded during startup`.
+fn fallback_locale() -> Option<String> {
+    if std::env::var("LC_ALL")
+        .ok()
+        .is_some_and(|value| !value.trim().is_empty())
+    {
+        return None;
+    }
+    if let Ok(lang) = std::env::var("LANG") {
+        let trimmed = lang.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    Some("en_US.UTF-8".to_string())
 }
 
 #[cfg(test)]

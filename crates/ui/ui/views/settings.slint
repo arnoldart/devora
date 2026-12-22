@@ -173,19 +173,43 @@ export component SettingsView {
 
                         VerticalLayout {
                             horizontal-stretch: 1;
-                            spacing: 4px;
+                            spacing: 6px;
 
-                            Text {
-                                text: "Devora v\{root.app-version}";
-                                font-size: Theme.font-base;
-                                font-weight: 600;
-                                color: Theme.text;
-                            }
-                            Text {
-                                text: "Native local development environment manager";
-                                font-size: Theme.font-xs;
-                                color: Theme.text-muted;
-                                wrap: word-wrap;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+
+                                Rectangle {
+                                    width: 40px;
+                                    height: 40px;
+                                    border-radius: 10px;
+                                    clip: true;
+
+                                    Image {
+                                        source: @image-url("../../../../assets/logo.png");
+                                        width: 100%;
+                                        height: 100%;
+                                        image-fit: cover;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: "Devora v\{root.app-version}";
+                                        font-size: Theme.font-base;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: "Native local development environment manager";
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
                             }
                             Text {
                                 text: "Slint \{root.slint-version} · License: Apache-2.0";

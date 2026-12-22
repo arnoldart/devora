@@ -89,15 +89,13 @@ export component Sidebar inherits Rectangle {
                     width: 28px;
                     height: 28px;
                     border-radius: 7px;
-                    background: Theme.accent;
+                    clip: true;
 
-                    Text {
-                        text: "D";
-                        color: Theme.accent-on;
-                        font-size: Theme.font-md;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    Image {
+                        source: @image-url("../../../../assets/logo.png");
+                        width: 100%;
+                        height: 100%;
+                        image-fit: cover;
                     }
                 }
             }

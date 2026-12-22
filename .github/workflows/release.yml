@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Release (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            artifact: devora-macos-arm64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: devora-windows-x86_64
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            artifact: devora-linux-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libfontconfig1-dev libwayland-dev pkg-config
+      - name: Build release binary
+        run: cargo build --release --locked -p devora-desktop --target ${{ matrix.target }}
+      - name: Package & checksum (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p dist/Devora.app/Contents/MacOS dist/Devora.app/Contents/Resources
+          cp "target/${{ matrix.target }}/release/devora-desktop" "dist/Devora.app/Contents/MacOS/devora-desktop"
+          chmod +x "dist/Devora.app/Contents/MacOS/devora-desktop"
+          cp LICENSE NOTICE assets/devora.icns "dist/Devora.app/Contents/Resources/"
+          cat > dist/Devora.app/Contents/Info.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>Devora</string>
+            <key>CFBundleDisplayName</key>
+            <string>Devora</string>
+            <key>CFBundleIdentifier</key>
+            <string>dev.devora.desktop</string>
+            <key>CFBundleVersion</key>
+            <string>0.1.0</string>
+            <key>CFBundleShortVersionString</key>
+            <string>0.1.0</string>
+            <key>CFBundleExecutable</key>
+            <string>devora-desktop</string>
+            <key>CFBundleIconFile</key>
+            <string>devora</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>12.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --deep --sign - dist/Devora.app
+          tar -C dist -czf "${{ matrix.artifact }}.tar.gz" Devora.app
+          shasum -a 256 "${{ matrix.artifact }}.tar.gz" > "${{ matrix.artifact }}.tar.gz.sha256"
+      - name: Package & checksum (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/devora-desktop" "dist/"
+          cp LICENSE NOTICE "dist/"
+          tar -C dist -czf "${{ matrix.artifact }}.tar.gz" .
+          shasum -a 256 "${{ matrix.artifact }}.tar.gz" > "${{ matrix.artifact }}.tar.gz.sha256"
+      - name: Package & checksum (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/devora-desktop.exe" dist/
+          Copy-Item LICENSE, NOTICE dist/
+          Compress-Archive -Path dist/* -DestinationPath "${{ matrix.artifact }}.zip" -Force
+          $hash = (Get-FileHash "${{ matrix.artifact }}.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  ${{ matrix.artifact }}.zip" | Out-File -Encoding ascii "${{ matrix.artifact }}.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.*

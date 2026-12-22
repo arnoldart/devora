@@ -446,4 +446,16 @@ mod tests {
         assert_eq!(std::env::var_os("PATH"), original_path);
         assert!(std::env::var_os("DEVORA_TEST_VAR").is_none());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_project_command_does_not_interpret_shell_metacharacters() {
+        let project_dir = TempDir::new().unwrap();
+        let sentinel = project_dir.path().join("pwned");
+        let cmd = format!("echo ok; touch {}", sentinel.display());
+        let output = run_project_command(project_dir.path(), &cmd, &[]).unwrap();
+        assert!(output.success);
+        assert!(!sentinel.exists(), "shell metacharacters must not execute");
+        assert!(output.stdout.contains("ok;"));
+    }
 }
