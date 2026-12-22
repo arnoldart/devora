@@ -38,6 +38,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let ui = MainWindow::new()?;
     ui.set_slint_version(SLINT_VERSION.into());
     apply_state(&ui, &initial_state);
+    let mut busy = initial_state.service_running > 0;
+    drop(initial_state);
 
     let (command_tx, mut command_rx) = mpsc::unbounded_channel::<AppCommand>();
 
@@ -59,17 +61,29 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
 
             runtime.block_on(async move {
-                let mut ticker = tokio::time::interval(Duration::from_millis(250));
-                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
+                    let wait = if busy {
+                        Duration::from_millis(250)
+                    } else {
+                        Duration::from_millis(1500)
+                    };
                     let events = tokio::select! {
                         command = command_rx.recv() => match command {
                             Some(command) => core.handle_command(command).await,
                             None => break,
                         },
-                        _ = ticker.tick() => core.tick(),
+                        _ = tokio::time::sleep(wait) => core.tick(),
                     };
                     for event in events {
+                        match &event {
+                            AppEvent::StateUpdated(state) => {
+                                busy = state.service_running > 0;
+                            }
+                            AppEvent::OperationProgress { .. } => {
+                                busy = true;
+                            }
+                            _ => {}
+                        }
                         forward_event(&ui_weak, event);
                     }
                 }

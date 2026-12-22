@@ -46,7 +46,13 @@ impl Database {
     }
 
     fn configure(conn: &Connection) -> Result<(), DatabaseError> {
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA cache_size = -512;
+             PRAGMA mmap_size = 0;
+             PRAGMA temp_store = FILE;",
+        )?;
         Ok(())
     }
 
