@@ -1,5 +1,5 @@
 use devora_config::AppConfig;
-use devora_core::{AppCommand, AppCore, AppEvent};
+use devora_core::{AppCommand, AppCore, AppEvent, CLOSE_TO_TRAY_SETTING_KEY};
 use devora_domain::{
     Arch, InstallSource, OsKind, PlatformInfo, PortProtocol, RuntimeInstallation, RuntimeType,
     ServiceInstance, ServicePort, ServiceStatus, ServiceType, ValidationStatus,
@@ -132,6 +132,22 @@ fn update_setting_persists_and_emits_state() {
         core.database().settings().get("ui.theme").unwrap(),
         Some("dark".to_string())
     );
+}
+
+#[test]
+fn close_to_tray_defaults_true_and_persists_false() {
+    let (_temp, mut core) = test_core();
+    assert!(core.snapshot().unwrap().close_to_tray);
+
+    let events = run_command(
+        &mut core,
+        AppCommand::UpdateSetting {
+            key: CLOSE_TO_TRAY_SETTING_KEY.to_string(),
+            value: "false".to_string(),
+        },
+    );
+    assert!(matches!(events.as_slice(), [AppEvent::StateUpdated(_)]));
+    assert!(!core.snapshot().unwrap().close_to_tray);
 }
 
 #[test]

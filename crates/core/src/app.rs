@@ -26,6 +26,8 @@ use crate::{
     RuntimeManagedOptionView, RuntimeView, ServiceView,
 };
 
+pub const CLOSE_TO_TRAY_SETTING_KEY: &str = "app.close_to_tray";
+
 struct InstallProgress {
     bytes: u64,
     total: Option<u64>,
@@ -392,6 +394,15 @@ impl AppCore {
             .get(project_mgr::DEFAULT_EDITOR_SETTING_KEY)?
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| project_mgr::DEFAULT_EDITOR.to_string());
+        let close_to_tray = self
+            .db
+            .settings()
+            .get(CLOSE_TO_TRAY_SETTING_KEY)?
+            .map(|value| {
+                let value = value.trim();
+                !value.eq_ignore_ascii_case("false") && value != "0"
+            })
+            .unwrap_or(true);
 
         let registered_projects = self.db.projects().list()?;
         let runtime_by_id: HashMap<&str, &RuntimeInstallation> = registered_runtimes
@@ -453,6 +464,7 @@ impl AppCore {
             service_running,
             database_ready: true,
             external_editor,
+            close_to_tray,
             services: service_views,
             detected_services,
             managed_options,

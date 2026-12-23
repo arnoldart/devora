@@ -142,6 +142,7 @@ pub struct AppState {
     pub service_running: usize,
     pub database_ready: bool,
     pub external_editor: String,
+    pub close_to_tray: bool,
     pub services: Vec<ServiceView>,
     pub detected_services: Vec<DetectedServiceView>,
     pub managed_options: Vec<ManagedOptionView>,

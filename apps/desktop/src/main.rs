@@ -1,16 +1,31 @@
+use std::cell::RefCell;
 use std::error::Error;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use devora_config::AppConfig;
-use devora_core::{AppCommand, AppCore, AppEvent, AppState, RuntimeView, ServiceView};
+use devora_core::{
+    AppCommand, AppCore, AppEvent, AppState, RuntimeView, ServiceView, CLOSE_TO_TRAY_SETTING_KEY,
+};
 use devora_domain::{RuntimeType, ServiceStatus, ServiceType, ValidationStatus};
 use devora_platform::paths::AppDirectories;
 use devora_ui::{
-    DetectedRow, DetectedRuntimeRow, MainWindow, ManagedOption, PortRow, ProjectRow,
+    DetectedRow, DetectedRuntimeRow, DevoraTray, MainWindow, ManagedOption, PortRow, ProjectRow,
     RuntimeManagedOption, RuntimeRow, ServiceRow, SLINT_VERSION,
 };
-use slint::ComponentHandle;
+use slint::{CloseRequestResponse, ComponentHandle};
 use tokio::sync::mpsc;
+
+#[derive(Clone)]
+struct UiHandles {
+    window_slot: Rc<RefCell<Option<MainWindow>>>,
+    window_weak: Arc<Mutex<Option<slint::Weak<MainWindow>>>>,
+    command_tx: mpsc::UnboundedSender<AppCommand>,
+    close_to_tray: Arc<AtomicBool>,
+    latest_state: Arc<Mutex<Option<AppState>>>,
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let startup = std::time::Instant::now();
@@ -34,18 +49,61 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut core = AppCore::initialize(config, platform, dirs)?;
     let initial_state = core.snapshot()?;
-
-    let ui = MainWindow::new()?;
-    ui.set_slint_version(SLINT_VERSION.into());
-    apply_state(&ui, &initial_state);
     let mut busy = initial_state.service_running > 0;
-    drop(initial_state);
-
+    let initial_status = format!(
+        "Services Running: {} / {}",
+        initial_state.service_running, initial_state.service_total
+    );
+    let close_to_tray = Arc::new(AtomicBool::new(initial_state.close_to_tray));
+    let latest_state = Arc::new(Mutex::new(Some(initial_state.clone())));
     let (command_tx, mut command_rx) = mpsc::unbounded_channel::<AppCommand>();
 
-    register_callbacks(&ui, &command_tx);
+    let handles = UiHandles {
+        window_slot: Rc::new(RefCell::new(None)),
+        window_weak: Arc::new(Mutex::new(None)),
+        command_tx,
+        close_to_tray,
+        latest_state,
+    };
 
-    let ui_weak = ui.as_weak();
+    let ui = create_window(&handles)?;
+    ui.show()?;
+    tracing::info!(
+        elapsed_ms = startup.elapsed().as_millis() as u64,
+        "UI shown"
+    );
+    drop(ui);
+    drop(initial_state);
+
+    let tray = DevoraTray::new()?;
+    tray.set_status_text(initial_status.into());
+    {
+        let handles = handles.clone();
+        tray.on_open_window(move || {
+            if let Some(existing) = handles.window_slot.borrow().as_ref() {
+                let _ = existing.show();
+                return;
+            }
+            match create_window(&handles) {
+                Ok(ui) => {
+                    if let Err(error) = ui.show() {
+                        tracing::error!(%error, "Failed to show main window");
+                    }
+                }
+                Err(error) => tracing::error!(%error, "Failed to create main window"),
+            }
+        });
+    }
+    {
+        tray.on_quit_app(|| {
+            let _ = slint::quit_event_loop();
+        });
+    }
+
+    let ui_weak = handles.window_weak.clone();
+    let tray_weak = tray.as_weak();
+    let latest_state = handles.latest_state.clone();
+    let close_to_tray = handles.close_to_tray.clone();
     std::thread::Builder::new()
         .name("devora-core".to_string())
         .spawn(move || {
@@ -84,22 +142,59 @@ fn main() -> Result<(), Box<dyn Error>> {
                             }
                             _ => {}
                         }
-                        forward_event(&ui_weak, event);
+                        forward_event(&ui_weak, &tray_weak, &latest_state, &close_to_tray, event);
                     }
                 }
             });
         })?;
 
-    ui.show()?;
-    tracing::info!(
-        elapsed_ms = startup.elapsed().as_millis() as u64,
-        "UI shown"
-    );
-    slint::run_event_loop()?;
+    slint::run_event_loop_until_quit()?;
+    drop(tray);
     Ok(())
 }
 
-fn register_callbacks(ui: &MainWindow, command_tx: &mpsc::UnboundedSender<AppCommand>) {
+fn create_window(handles: &UiHandles) -> Result<MainWindow, slint::PlatformError> {
+    let ui = MainWindow::new()?;
+    ui.set_slint_version(SLINT_VERSION.into());
+    if let Ok(guard) = handles.latest_state.lock() {
+        if let Some(state) = guard.as_ref() {
+            apply_state(&ui, state);
+        }
+    }
+    register_callbacks(&ui, &handles.command_tx, &handles.close_to_tray);
+
+    let slot = handles.window_slot.clone();
+    let close_to_tray = handles.close_to_tray.clone();
+    ui.window().on_close_requested(move || {
+        if close_to_tray.load(Ordering::Relaxed) {
+            // Defer dropping the component until after the close callback returns,
+            // so the backend can hide the window and the framebuffer is released.
+            let slot = slot.clone();
+            slint::Timer::single_shot(Duration::from_millis(0), move || {
+                let window = slot.borrow_mut().take();
+                let dropped = window.is_some();
+                drop(window);
+                tracing::info!(dropped, "Main window closed to tray");
+            });
+            CloseRequestResponse::HideWindow
+        } else {
+            let _ = slint::quit_event_loop();
+            CloseRequestResponse::HideWindow
+        }
+    });
+
+    *handles.window_slot.borrow_mut() = Some(ui.clone_strong());
+    if let Ok(mut weak) = handles.window_weak.lock() {
+        *weak = Some(ui.as_weak());
+    }
+    Ok(ui)
+}
+
+fn register_callbacks(
+    ui: &MainWindow,
+    command_tx: &mpsc::UnboundedSender<AppCommand>,
+    close_to_tray: &Arc<AtomicBool>,
+) {
     let command_tx = command_tx.clone();
     let send = move |command: AppCommand| {
         let _ = command_tx.send(command);
@@ -399,42 +494,78 @@ fn register_callbacks(ui: &MainWindow, command_tx: &mpsc::UnboundedSender<AppCom
             });
         });
     }
+    {
+        let send = send.clone();
+        let close_to_tray = close_to_tray.clone();
+        ui.on_update_close_to_tray(move |enabled| {
+            close_to_tray.store(enabled, Ordering::Relaxed);
+            send(AppCommand::UpdateSetting {
+                key: CLOSE_TO_TRAY_SETTING_KEY.to_string(),
+                value: enabled.to_string(),
+            });
+        });
+    }
 }
 
 fn is_valid_port(port: i32) -> bool {
     (1..=65535).contains(&port)
 }
 
-fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
+fn with_window<F>(window_weak: &Arc<Mutex<Option<slint::Weak<MainWindow>>>>, f: F)
+where
+    F: FnOnce(&MainWindow) + Send + 'static,
+{
+    let window_weak = window_weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Ok(guard) = window_weak.lock() {
+            if let Some(ui) = guard.as_ref().and_then(|weak| weak.upgrade()) {
+                f(&ui);
+            }
+        }
+    });
+}
+
+fn forward_event(
+    window_weak: &Arc<Mutex<Option<slint::Weak<MainWindow>>>>,
+    tray_weak: &slint::Weak<DevoraTray>,
+    latest_state: &Arc<Mutex<Option<AppState>>>,
+    close_to_tray: &Arc<AtomicBool>,
+    event: AppEvent,
+) {
     match event {
         AppEvent::StateUpdated(state) => {
-            let ui_weak = ui_weak.clone();
+            if let Ok(mut guard) = latest_state.lock() {
+                *guard = Some((*state).clone());
+            }
+            close_to_tray.store(state.close_to_tray, Ordering::Relaxed);
+            let status_text = format!(
+                "Services Running: {} / {}",
+                state.service_running, state.service_total
+            );
+            let tray_weak = tray_weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    apply_state(&ui, &state);
+                if let Some(tray) = tray_weak.upgrade() {
+                    tray.set_status_text(status_text.into());
                 }
+            });
+            with_window(window_weak, move |ui| {
+                apply_state(ui, &state);
             });
         }
         AppEvent::ErrorOccurred { message } => {
             tracing::error!(%message, "UI operation failed");
-            let ui_weak = ui_weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_error_message(message.into());
-                    ui.set_notice_message("".into());
-                    clear_install_progress(&ui);
-                }
+            with_window(window_weak, move |ui| {
+                ui.set_error_message(message.into());
+                ui.set_notice_message("".into());
+                clear_install_progress(ui);
             });
         }
         AppEvent::NoticeOccurred { message } => {
             tracing::info!(%message, "Notice");
-            let ui_weak = ui_weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_notice_message(message.into());
-                    ui.set_error_message("".into());
-                    clear_install_progress(&ui);
-                }
+            with_window(window_weak, move |ui| {
+                ui.set_notice_message(message.into());
+                ui.set_error_message("".into());
+                clear_install_progress(ui);
             });
         }
         AppEvent::LogsUpdated {
@@ -444,27 +575,21 @@ fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
             stderr,
             log_dir,
         } => {
-            let ui_weak = ui_weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    if ui.get_log_service_id().as_str() == service_id {
-                        ui.set_log_service_name(service_name.into());
-                        ui.set_log_stdout(stdout.into());
-                        ui.set_log_stderr(stderr.into());
-                        ui.set_log_dir(log_dir.into());
-                    }
+            with_window(window_weak, move |ui| {
+                if ui.get_log_service_id().as_str() == service_id {
+                    ui.set_log_service_name(service_name.into());
+                    ui.set_log_stdout(stdout.into());
+                    ui.set_log_stderr(stderr.into());
+                    ui.set_log_dir(log_dir.into());
                 }
             });
         }
         AppEvent::PortChecked {
             available, message, ..
         } => {
-            let ui_weak = ui_weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_custom_port_message(message.into());
-                    ui.set_custom_port_ok(available);
-                }
+            with_window(window_weak, move |ui| {
+                ui.set_custom_port_message(message.into());
+                ui.set_custom_port_ok(available);
             });
         }
         AppEvent::OperationProgress {
@@ -478,14 +603,11 @@ fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
                 Some(total) if total > 0 => (current as f32 / total as f32).clamp(0.0, 1.0),
                 _ => 0.0,
             };
-            let ui_weak = ui_weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_installing(true);
-                    ui.set_install_label(operation.into());
-                    ui.set_install_progress(fraction);
-                    ui.set_install_detail(detail.into());
-                }
+            with_window(window_weak, move |ui| {
+                ui.set_installing(true);
+                ui.set_install_label(operation.into());
+                ui.set_install_progress(fraction);
+                ui.set_install_detail(detail.into());
             });
         }
         AppEvent::ProjectCommandOutput {
@@ -500,15 +622,12 @@ fn forward_event(ui_weak: &slint::Weak<MainWindow>, event: AppEvent) {
                 .map(|code| format!("exit {code}"))
                 .unwrap_or_else(|| "no exit code".to_string());
             let title = format!("{command} ({code_label})");
-            let ui_weak = ui_weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_project_cmd_id(project_id.into());
-                    ui.set_project_cmd_title(title.into());
-                    ui.set_project_cmd_success(success);
-                    ui.set_project_cmd_stdout(stdout.into());
-                    ui.set_project_cmd_stderr(stderr.into());
-                }
+            with_window(window_weak, move |ui| {
+                ui.set_project_cmd_id(project_id.into());
+                ui.set_project_cmd_title(title.into());
+                ui.set_project_cmd_success(success);
+                ui.set_project_cmd_stdout(stdout.into());
+                ui.set_project_cmd_stderr(stderr.into());
             });
         }
     }
@@ -663,6 +782,7 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
         .collect();
     ui.set_runtime_managed(slint::ModelRc::new(slint::VecModel::from(runtime_managed)));
     ui.set_external_editor(state.external_editor.as_str().into());
+    ui.set_close_to_tray(state.close_to_tray);
 
     let projects: Vec<ProjectRow> = state
         .projects

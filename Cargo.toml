@@ -60,6 +60,7 @@ slint = { version = "1.19.1", default-features = false, features = [
     "backend-winit",
     "renderer-software",
     "accessibility",
+    "system-tray",
 ] }
 slint-build = "1.19.1"
 tar = "0.4.47"

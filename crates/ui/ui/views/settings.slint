@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { AboutSlint, Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { AboutSlint, Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 
 component PathRow inherits Rectangle {
     in property <string> label;
@@ -50,10 +50,12 @@ export component SettingsView {
     in property <string> app-version: "";
     in property <string> slint-version: "";
     in-out property <string> external-editor: "code";
+    in-out property <bool> close-to-tray: true;
     callback open-logs-folder();
     callback open-data-folder();
     callback copy-text(string, string);
     callback update-external-editor(string);
+    callback update-close-to-tray(bool);
 
     sv := ScrollView {
         width: 100%;
@@ -146,6 +148,22 @@ export component SettingsView {
                         Button {
                             text: "Save";
                             clicked => { root.update-external-editor(root.external-editor); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        CheckBox {
+                            text: "Close window to system tray";
+                            checked <=> root.close-to-tray;
+                            toggled => { root.update-close-to-tray(root.close-to-tray); }
+                        }
+                        Text {
+                            text: "When enabled, closing the window keeps Devora running in the system tray so services stay manageable. Disable to quit the app when the window is closed.";
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
                         }
                     }
                 }

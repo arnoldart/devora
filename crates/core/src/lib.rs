@@ -7,7 +7,7 @@ mod error;
 mod event;
 pub mod export;
 
-pub use app::AppCore;
+pub use app::{AppCore, CLOSE_TO_TRAY_SETTING_KEY};
 pub use command::AppCommand;
 pub use error::CoreError;
 pub use event::{

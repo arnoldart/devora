@@ -100,6 +100,7 @@ export component MainWindow inherits Window {
     // Tahap 3 state
     in property <[ProjectRow]> projects;
     in-out property <string> external-editor: "code";
+    in-out property <bool> close-to-tray: true;
     in-out property <string> project-cmd-id: "";
     in-out property <string> project-cmd-title: "";
     in-out property <string> project-cmd-stdout: "";
@@ -196,6 +197,7 @@ export component MainWindow inherits Window {
     callback link-project-service(string, string);
     callback unlink-project-service(string, string);
     callback update-external-editor(string);
+    callback update-close-to-tray(bool);
 
     FocusScope {
         width: 100%;
@@ -386,10 +388,15 @@ export component MainWindow inherits Window {
                         app-version: root.app-version;
                         slint-version: root.slint-version;
                         external-editor: root.external-editor;
+                        close-to-tray: root.close-to-tray;
                         open-logs-folder => { root.open-logs-folder(); }
                         open-data-folder => { root.open-data-folder(); }
                         copy-text(label, text) => { root.copy-text(label, text); }
                         update-external-editor(editor) => { root.update-external-editor(editor); }
+                        update-close-to-tray(enabled) => {
+                            root.close-to-tray = enabled;
+                            root.update-close-to-tray(enabled);
+                        }
                     }
                 }
 
@@ -623,4 +630,32 @@ export component MainWindow inherits Window {
             }
         }
     }
+}
+
+export component DevoraTray inherits SystemTrayIcon {
+    in property <string> status-text: "Services Running: 0 / 0";
+    callback open-window();
+    callback quit-app();
+
+    icon: @image-url("../../../assets/logo.png");
+    tooltip: "Devora — \{root.status-text}";
+    title: "";
+
+    Menu {
+        MenuItem {
+            title: "Open Devora";
+            activated => { root.open-window(); }
+        }
+        MenuItem {
+            title: root.status-text;
+            enabled: false;
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit Devora";
+            activated => { root.quit-app(); }
+        }
+    }
+
+    clicked => { root.open-window(); }
 }
