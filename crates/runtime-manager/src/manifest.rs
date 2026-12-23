@@ -7,6 +7,7 @@ const NODEJS_MANIFEST: &str = include_str!("../../../manifests/runtimes/nodejs.t
 const PHP_MANIFEST: &str = include_str!("../../../manifests/runtimes/php.toml");
 const PYTHON_MANIFEST: &str = include_str!("../../../manifests/runtimes/python.toml");
 const GO_MANIFEST: &str = include_str!("../../../manifests/runtimes/go.toml");
+const JAVA_MANIFEST: &str = include_str!("../../../manifests/runtimes/java.toml");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RuntimeManifest {
@@ -85,6 +86,7 @@ pub fn manifest_for(runtime_type: RuntimeType) -> Option<RuntimeManifest> {
         RuntimeType::Php => PHP_MANIFEST,
         RuntimeType::Python => PYTHON_MANIFEST,
         RuntimeType::Go => GO_MANIFEST,
+        RuntimeType::Java => JAVA_MANIFEST,
     };
     toml::from_str(raw).ok()
 }
@@ -184,6 +186,17 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("Windows"));
+    }
+
+    #[test]
+    fn java_manifest_documents_detection_only() {
+        let manifest = manifest_for(RuntimeType::Java).expect("java manifest");
+        assert!(manifest.versions.is_empty());
+        assert!(manifest
+            .managed_install_note
+            .as_deref()
+            .unwrap_or("")
+            .contains("local detection"));
     }
 
     #[test]

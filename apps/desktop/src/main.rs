@@ -561,6 +561,12 @@ fn register_callbacks(
             });
         });
     }
+    {
+        let send = send.clone();
+        ui.on_update_os_autostart(move |enabled| {
+            send(AppCommand::SetOsAutostart { enabled });
+        });
+    }
 }
 
 fn is_valid_port(port: i32) -> bool {
@@ -845,6 +851,8 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
     ui.set_ca_cert_path(state.ca_cert_path.as_str().into());
     ui.set_ca_ready(state.ca_ready);
     ui.set_trust_command(state.trust_command.as_str().into());
+    ui.set_os_autostart(state.os_autostart);
+    ui.set_os_autostart_location(state.os_autostart_location.as_str().into());
 
     let projects: Vec<ProjectRow> = state
         .projects

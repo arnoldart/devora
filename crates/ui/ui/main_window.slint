@@ -92,6 +92,8 @@ export component MainWindow inherits Window {
     in property <string> ca-cert-path: "";
     in property <bool> ca-ready: false;
     in property <string> trust-command: "";
+    in property <bool> os-autostart: false;
+    in property <string> os-autostart-location: "";
 
     // Tahap 1 state
     in property <[ServiceRow]> services;
@@ -210,6 +212,7 @@ export component MainWindow inherits Window {
     callback unlink-project-service(string, string);
     callback update-external-editor(string);
     callback update-close-to-tray(bool);
+    callback update-os-autostart(bool);
 
     // P1 callbacks
     callback set-project-local-domain(string, string);
@@ -421,6 +424,8 @@ export component MainWindow inherits Window {
                         ca-cert-path: root.ca-cert-path;
                         ca-ready: root.ca-ready;
                         trust-command: root.trust-command;
+                        os-autostart: root.os-autostart;
+                        os-autostart-location: root.os-autostart-location;
                         config-path: root.config-path;
                         open-logs-folder => { root.open-logs-folder(); }
                         open-data-folder => { root.open-data-folder(); }
@@ -429,6 +434,9 @@ export component MainWindow inherits Window {
                         update-close-to-tray(enabled) => {
                             root.close-to-tray = enabled;
                             root.update-close-to-tray(enabled);
+                        }
+                        update-os-autostart(enabled) => {
+                            root.update-os-autostart(enabled);
                         }
                         export-config(path) => { root.export-config(path); }
                         import-config(path) => { root.import-config(path); }

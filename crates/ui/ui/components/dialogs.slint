@@ -153,7 +153,7 @@ export component AddServiceDialog {
                         spacing: 8px;
 
                         if root.detected.length == 0 : Text {
-                            text: "No Mailpit, PostgreSQL, Nginx, MySQL, or MariaDB installation found in PATH or common locations.";
+                            text: "No Mailpit, PostgreSQL, Nginx, MySQL, MariaDB, Redis, Apache, or Memcached installation found in PATH or common locations.";
                             font-size: Theme.font-sm;
                             color: Theme.text-muted;
                             wrap: word-wrap;
@@ -799,7 +799,7 @@ export component AddRuntimeDialog {
                     cross-axis-alignment: center;
 
                     Text {
-                        text: "Installed PHP and Node.js runtimes detected on this machine (read-only scan).";
+                        text: "Installed PHP, Node.js, Python, Go, and Java runtimes detected on this machine (read-only scan).";
                         font-size: Theme.font-xs;
                         color: Theme.text-muted;
                         horizontal-stretch: 1;
@@ -822,7 +822,7 @@ export component AddRuntimeDialog {
                         spacing: 8px;
 
                         if root.detected.length == 0 : Text {
-                            text: "No PHP or Node.js installation found in PATH, version managers, or common locations.";
+                            text: "No PHP, Node.js, Python, Go, or Java installation found in PATH, version managers, or common locations.";
                             font-size: Theme.font-sm;
                             color: Theme.text-muted;
                             wrap: word-wrap;

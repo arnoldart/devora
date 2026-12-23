@@ -20,8 +20,8 @@ use devora_downloader::{
 use devora_platform::AppDirectories;
 
 pub use adapters::{
-    ApacheAdapter, MailpitAdapter, MariadbAdapter, MysqlAdapter, NginxAdapter, PostgresqlAdapter,
-    RedisAdapter,
+    ApacheAdapter, MailpitAdapter, MariadbAdapter, MemcachedAdapter, MysqlAdapter, NginxAdapter,
+    PostgresqlAdapter, RedisAdapter,
 };
 pub use manifest::{
     manifest_for, platform_key, ArtifactFormat, ManifestArtifact, ManifestVersion, ServiceManifest,
@@ -98,6 +98,7 @@ impl ServiceManager {
             Box::new(MariadbAdapter),
             Box::new(RedisAdapter),
             Box::new(ApacheAdapter),
+            Box::new(MemcachedAdapter),
         ];
         Self {
             adapters: Arc::new(adapters),
@@ -551,6 +552,36 @@ mod tests {
             }
             other => panic!("unexpected stop strategy: {other:?}"),
         }
+    }
+
+    #[test]
+    fn memcached_defaults_and_start_command() {
+        let (_temp, dirs) = test_dirs();
+        let manager = ServiceManager::new(dirs.clone(), test_platform());
+        let ports = manager.default_ports(ServiceType::Memcached).unwrap();
+        assert_eq!(ports[0].port, 11211);
+        let mut instance = manager
+            .create_instance(
+                ServiceType::Memcached,
+                "Memcached 1.6".to_string(),
+                InstallSource::External,
+                "1.6.24".to_string(),
+                PathBuf::from("/opt/homebrew/bin/memcached"),
+                ports,
+            )
+            .unwrap();
+        let adapter = manager.adapter(ServiceType::Memcached).unwrap();
+        adapter.prepare_instance(&mut instance, &dirs).unwrap();
+        let spec = adapter.build_start_command(&instance).unwrap();
+        let args: Vec<&str> = spec.args.iter().map(String::as_str).collect();
+        assert_eq!(
+            args,
+            vec!["-p", "11211", "-l", "127.0.0.1", "-U", "0", "-m", "64"]
+        );
+        assert_eq!(
+            adapter.connection_uri(&instance).as_deref(),
+            Some("memcached://127.0.0.1:11211")
+        );
     }
 
     #[tokio::test]

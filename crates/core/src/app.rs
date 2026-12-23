@@ -496,6 +496,8 @@ impl AppCore {
             server_cert_path: certs.server_cert_path.to_string_lossy().to_string(),
             ca_ready: certs.ca_ready,
             trust_command,
+            os_autostart: devora_platform::autostart::is_enabled(),
+            os_autostart_location: devora_platform::autostart::location_label(),
             services: service_views,
             detected_services,
             managed_options,
@@ -733,6 +735,7 @@ impl AppCore {
             AppCommand::SetServiceAutoStart { id, enabled } => {
                 self.set_service_auto_start_impl(&id, enabled)
             }
+            AppCommand::SetOsAutostart { enabled } => self.set_os_autostart_impl(enabled),
         }
     }
 
@@ -2467,6 +2470,23 @@ impl AppCore {
             }
             Ok(false) => error_event(format!("Service instance '{id}' was not found")),
             Err(error) => error_event(format!("Failed to update auto-start: {error}")),
+        }
+    }
+
+    fn set_os_autostart_impl(&self, enabled: bool) -> Vec<AppEvent> {
+        match devora_platform::autostart::set_enabled(enabled) {
+            Ok(()) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: if enabled {
+                        "Devora will launch automatically when you sign in. Services marked auto-start will start with it.".to_string()
+                    } else {
+                        "Devora login autostart disabled".to_string()
+                    },
+                });
+                events
+            }
+            Err(error) => error_event(format!("Failed to update OS login autostart: {error}")),
         }
     }
 

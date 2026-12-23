@@ -57,6 +57,8 @@ export component SettingsView {
     in property <string> ca-cert-path: "";
     in property <bool> ca-ready: false;
     in property <string> trust-command: "";
+    in property <bool> os-autostart: false;
+    in property <string> os-autostart-location: "";
     in-out property <string> external-editor: "code";
     in-out property <bool> close-to-tray: true;
     in-out property <string> config-path: "";
@@ -65,6 +67,7 @@ export component SettingsView {
     callback copy-text(string, string);
     callback update-external-editor(string);
     callback update-close-to-tray(bool);
+    callback update-os-autostart(bool);
     callback export-config(string);
     callback import-config(string);
     callback request-apply-hosts();
@@ -177,6 +180,29 @@ export component SettingsView {
                         Text {
                             text: "When enabled, closing the window keeps Devora running in the system tray so services stay manageable. Disable to quit the app when the window is closed.";
                             font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        CheckBox {
+                            text: "Launch Devora automatically when I sign in";
+                            checked: root.os-autostart;
+                            toggled => { root.update-os-autostart(self.checked); }
+                        }
+                        Text {
+                            text: "Opt-in and disabled by default. Creates a per-user login entry only; no system-wide service or administrator privileges are required. Services marked \"Start automatically when Devora launches\" start with it.";
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                        if root.os-autostart-location != "" : Text {
+                            text: "Login entry: " + root.os-autostart-location;
+                            font-size: Theme.font-xs;
+                            font-family: "monospace";
                             color: Theme.text-muted;
                             wrap: word-wrap;
                         }

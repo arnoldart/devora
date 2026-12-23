@@ -1,0 +1,5 @@
+id = "memcached"
+name = "Memcached"
+description = "In-memory key-value cache for local development."
+managed_install_note = "Memcached is currently supported via local detection (Homebrew, system packages, or PATH)."
+versions = []

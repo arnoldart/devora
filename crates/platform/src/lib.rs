@@ -1,6 +1,7 @@
 //! OS abstraction layer: platform detection, application directories, and
 //! helpers that differ between Windows, macOS, and Linux.
 
+pub mod autostart;
 pub mod paths;
 pub mod process;
 
@@ -51,6 +52,8 @@ pub enum PlatformError {
     },
     #[error("failed to copy text to the clipboard: {0}")]
     Clipboard(std::io::Error),
+    #[error("autostart configuration failed: {0}")]
+    Autostart(String),
 }
 
 /// Return the OS hosts file location. Devora only modifies its own marked

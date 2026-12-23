@@ -9,6 +9,7 @@ pub enum RuntimeType {
     Nodejs,
     Python,
     Go,
+    Java,
 }
 
 impl RuntimeType {
@@ -18,6 +19,7 @@ impl RuntimeType {
             Self::Nodejs => "nodejs",
             Self::Python => "python",
             Self::Go => "go",
+            Self::Java => "java",
         }
     }
 
@@ -27,6 +29,7 @@ impl RuntimeType {
             "nodejs" => Some(Self::Nodejs),
             "python" => Some(Self::Python),
             "go" => Some(Self::Go),
+            "java" => Some(Self::Java),
             _ => None,
         }
     }
@@ -37,6 +40,7 @@ impl RuntimeType {
             Self::Nodejs => "Node.js",
             Self::Python => "Python",
             Self::Go => "Go",
+            Self::Java => "Java",
         }
     }
 }
@@ -103,6 +107,7 @@ mod tests {
             RuntimeType::Nodejs,
             RuntimeType::Python,
             RuntimeType::Go,
+            RuntimeType::Java,
         ] {
             assert_eq!(
                 RuntimeType::parse(runtime_type.as_str()),
@@ -111,6 +116,7 @@ mod tests {
         }
         assert_eq!(RuntimeType::parse("ruby"), None);
         assert_eq!(RuntimeType::Nodejs.display_name(), "Node.js");
+        assert_eq!(RuntimeType::Java.display_name(), "Java");
     }
 
     #[test]

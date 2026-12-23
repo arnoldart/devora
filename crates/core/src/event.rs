@@ -153,6 +153,8 @@ pub struct AppState {
     pub server_cert_path: String,
     pub ca_ready: bool,
     pub trust_command: String,
+    pub os_autostart: bool,
+    pub os_autostart_location: String,
     pub services: Vec<ServiceView>,
     pub detected_services: Vec<DetectedServiceView>,
     pub managed_options: Vec<ManagedOptionView>,

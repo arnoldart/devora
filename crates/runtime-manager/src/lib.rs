@@ -19,7 +19,7 @@ use devora_downloader::{
 };
 use devora_platform::AppDirectories;
 
-pub use adapters::{GoAdapter, NodejsAdapter, PhpAdapter, PythonAdapter};
+pub use adapters::{GoAdapter, JavaAdapter, NodejsAdapter, PhpAdapter, PythonAdapter};
 pub use detection::install_dir_for;
 pub use manifest::{
     find_checksum, is_newer_version, manifest_for, platform_key, RuntimeManifest,
@@ -86,6 +86,7 @@ impl RuntimeManager {
             Box::new(PhpAdapter),
             Box::new(PythonAdapter),
             Box::new(GoAdapter),
+            Box::new(JavaAdapter),
         ];
         Self {
             adapters: Arc::new(adapters),
@@ -147,6 +148,7 @@ impl RuntimeManager {
             RuntimeType::Php => "php",
             RuntimeType::Python => "python",
             RuntimeType::Go => "go",
+            RuntimeType::Java => "java",
         };
         let tag = match source {
             InstallSource::Managed => "mgd",

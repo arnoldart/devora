@@ -157,6 +157,9 @@ pub enum AppCommand {
         id: String,
         enabled: bool,
     },
+    SetOsAutostart {
+        enabled: bool,
+    },
 }
 
 impl AppCommand {
@@ -210,6 +213,7 @@ impl AppCommand {
             Self::GenerateLocalCertificates => "generate_local_certificates",
             Self::OpenCertificatesFolder => "open_certificates_folder",
             Self::SetServiceAutoStart { .. } => "set_service_auto_start",
+            Self::SetOsAutostart { .. } => "set_os_autostart",
         }
     }
 }

@@ -159,7 +159,7 @@ export component ProjectsView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Register a local folder to pin PHP or Node.js versions, link services, open your editor or terminal, and run isolated project commands without modifying your global PATH.";
+                    text: "Register a local folder to pin runtime versions, link services, open your editor or terminal, and run isolated project commands without modifying your global PATH.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
@@ -409,6 +409,14 @@ export component ProjectsView {
                                                 text: "Save Domain";
                                                 clicked => { root.set-local-domain(project.id, root.domain-input); }
                                             }
+                                            Button {
+                                                text: "Clear Domain";
+                                                enabled: project.local-domain != "";
+                                                clicked => {
+                                                    root.domain-input = "";
+                                                    root.set-local-domain(project.id, "");
+                                                }
+                                            }
                                         }
                                         Text {
                                             text: "Only .test domains are accepted. Preview and apply the hosts file and generate HTTPS certificates from Settings → Local Domain & HTTPS.";
@@ -429,7 +437,7 @@ export component ProjectsView {
                                             color: Theme.text;
                                         }
                                         if root.runtimes.length == 0 : Text {
-                                            text: "No runtimes registered yet. Register PHP or Node.js from the Runtimes page.";
+                                            text: "No runtimes registered yet. Register a runtime from the Runtimes page.";
                                             font-size: Theme.font-xs;
                                             color: Theme.text-muted;
                                         }

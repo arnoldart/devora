@@ -1141,6 +1141,41 @@ fn snapshot_reports_available_runtime_update_from_manifest() {
     assert_eq!(state.runtimes[0].available_update, "24.24.0");
 }
 
+#[cfg(unix)]
+#[test]
+fn registers_java_runtime_and_reports_detection_only_manifest() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (temp, mut core) = test_core();
+    let bin = temp.path().join("jdk").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let java = bin.join("java");
+    std::fs::write(
+        &java,
+        "#!/bin/sh\nif [ \"$1\" = \"-version\" ]; then echo 'openjdk version \"21.0.2\" 2024-01-16' >&2; fi\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Java,
+            executable_path: java.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events).is_some(), "register failed: {events:?}");
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.runtimes.len(), 1);
+    assert_eq!(state.runtimes[0].runtime_type, RuntimeType::Java);
+    assert_eq!(state.runtimes[0].version, "21.0.2");
+    assert_eq!(state.runtimes[0].available_update, "");
+    assert!(state
+        .runtime_managed_options
+        .iter()
+        .any(|option| option.runtime_type == RuntimeType::Java && !option.available));
+}
+
 #[test]
 fn generate_local_certificates_command_creates_ca_and_server_cert() {
     let (_temp, mut core) = test_core();
