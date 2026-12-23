@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { ServiceRow } from "../models.slint";
 import { CopyablePathRow, DangerButton, IconButton } from "../components/controls.slint";
 import { StatusBadge, StatusHelpers } from "../components/status_badge.slint";
-import { Button, ScrollView } from "std-widgets.slint";
+import { Button, CheckBox, ScrollView } from "std-widgets.slint";
 
 export component ServicesView {
     in property <[ServiceRow]> services;
@@ -23,6 +23,7 @@ export component ServicesView {
     callback open-web-ui(string);
     callback cancel-install();
     callback copy-text(string, string);
+    callback set-auto-start(string, bool);
 
     private property <string> expanded-id: "";
 
@@ -444,6 +445,23 @@ export component ServicesView {
                                                     service.data-dir
                                                 );
                                             }
+                                        }
+                                    }
+
+                                    // Opt-in auto-start (disabled by default)
+                                    VerticalLayout {
+                                        spacing: 2px;
+
+                                        CheckBox {
+                                            text: "Start automatically when Devora launches";
+                                            checked: service.auto-start;
+                                            toggled => { root.set-auto-start(service.id, self.checked); }
+                                        }
+                                        Text {
+                                            text: "Opt-in and disabled by default. Devora starts this service on launch only after you enable this option.";
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                            wrap: word-wrap;
                                         }
                                     }
 

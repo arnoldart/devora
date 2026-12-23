@@ -169,6 +169,10 @@ export component RuntimesView {
                                 label: "Default";
                                 tone: "accent";
                             }
+                            if runtime.update-available != "" : InlineStatusBadge {
+                                label: "Update " + runtime.update-available;
+                                tone: "warning";
+                            }
                             Rectangle {
                                 height: 24px;
                                 border-radius: Theme.radius-pill;
@@ -223,6 +227,29 @@ export component RuntimesView {
                             text: "Last validated: " + runtime.last-validated-at;
                             font-size: Theme.font-xs;
                             color: Theme.text-muted;
+                        }
+
+                        if runtime.update-available != "" : Rectangle {
+                            background: Theme.warning-soft;
+                            border-radius: Theme.radius-sm;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 2px;
+
+                                Text {
+                                    text: "Update available: " + runtime.update-available;
+                                    font-size: Theme.font-xs;
+                                    font-weight: 700;
+                                    color: Theme.warning;
+                                }
+                                Text {
+                                    text: "A newer managed version is listed in the manifest. Nothing is updated automatically; install it from \"Add / Detect Runtime\" → Install Managed when you choose.";
+                                    font-size: Theme.font-xs;
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                }
+                            }
                         }
 
                         if runtime.validation-status == "invalid" : Rectangle {

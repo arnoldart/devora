@@ -599,6 +599,80 @@ export component ConfirmRemoveDialog {
     }
 }
 
+export component ConfirmActionDialog {
+    in property <length> available-width: 960px;
+    in property <length> available-height: 640px;
+    in property <string> title: "";
+    in property <string> message: "";
+    in property <string> detail: "";
+    in property <string> confirm-label: "Confirm";
+
+    callback cancel();
+    callback confirm();
+
+    width: Math.min(540px, root.available-width - 48px);
+
+    Rectangle {
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            Text {
+                text: root.title;
+                font-size: Theme.font-lg;
+                font-weight: 700;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.message;
+                font-size: Theme.font-sm;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+            if root.detail != "" : Rectangle {
+                background: Theme.surface-muted;
+                border-radius: Theme.radius-sm;
+
+                VerticalLayout {
+                    padding: 10px;
+
+                    Text {
+                        text: root.detail;
+                        font-size: Theme.font-xs;
+                        font-family: "monospace";
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                padding-top: 8px;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+                Button {
+                    text: "Cancel";
+                    clicked => { root.cancel(); }
+                }
+                DangerButton {
+                    text: root.confirm-label;
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+}
+
 export component AddRuntimeDialog {
     in property <length> available-width: 960px;
     in property <length> available-height: 640px;

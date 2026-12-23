@@ -24,6 +24,7 @@ pub struct ServiceView {
     pub connection_uri: String,
     pub pid: Option<u32>,
     pub can_reload: bool,
+    pub auto_start: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +75,7 @@ pub struct RuntimeView {
     pub is_default: bool,
     pub validation_status: ValidationStatus,
     pub last_validated_at: String,
+    pub available_update: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +126,7 @@ pub struct ProjectView {
     pub path: String,
     pub last_opened_at: String,
     pub has_devora_config: bool,
+    pub local_domain: String,
     pub pinned_runtimes: Vec<ProjectRuntimeView>,
     pub linked_services: Vec<ProjectServiceView>,
 }
@@ -143,6 +146,13 @@ pub struct AppState {
     pub database_ready: bool,
     pub external_editor: String,
     pub close_to_tray: bool,
+    pub hosts_file: String,
+    pub hosts_preview: String,
+    pub certificates_dir: String,
+    pub ca_cert_path: String,
+    pub server_cert_path: String,
+    pub ca_ready: bool,
+    pub trust_command: String,
     pub services: Vec<ServiceView>,
     pub detected_services: Vec<DetectedServiceView>,
     pub managed_options: Vec<ManagedOptionView>,

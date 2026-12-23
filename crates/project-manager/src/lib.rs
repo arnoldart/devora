@@ -74,6 +74,8 @@ pub struct ProjectConfig {
     pub runtimes: BTreeMap<String, String>,
     #[serde(default)]
     pub services: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_domain: Option<String>,
 }
 
 /// Output captured from running a project command in an isolated environment.
@@ -404,6 +406,7 @@ mod tests {
         let cfg = ProjectConfig {
             runtimes,
             services: vec!["postgresql".to_string(), "mailpit".to_string()],
+            local_domain: Some("app.test".to_string()),
         };
 
         let saved_path = save_project_config(temp.path(), &cfg).unwrap();

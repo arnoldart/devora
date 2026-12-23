@@ -119,18 +119,24 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
 
             runtime.block_on(async move {
+                let mut autostart_done = false;
                 loop {
-                    let wait = if busy {
-                        Duration::from_millis(250)
+                    let events = if !autostart_done {
+                        autostart_done = true;
+                        core.run_autostart().await
                     } else {
-                        Duration::from_millis(1500)
-                    };
-                    let events = tokio::select! {
-                        command = command_rx.recv() => match command {
-                            Some(command) => core.handle_command(command).await,
-                            None => break,
-                        },
-                        _ = tokio::time::sleep(wait) => core.tick(),
+                        let wait = if busy {
+                            Duration::from_millis(250)
+                        } else {
+                            Duration::from_millis(1500)
+                        };
+                        tokio::select! {
+                            command = command_rx.recv() => match command {
+                                Some(command) => core.handle_command(command).await,
+                                None => break,
+                            },
+                            _ = tokio::time::sleep(wait) => core.tick(),
+                        }
                     };
                     for event in events {
                         match &event {
@@ -505,6 +511,56 @@ fn register_callbacks(
             });
         });
     }
+    {
+        let send = send.clone();
+        ui.on_set_project_local_domain(move |id, domain| {
+            send(AppCommand::SetProjectLocalDomain {
+                id: id.to_string(),
+                domain: domain.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_export_config(move |path| {
+            send(AppCommand::ExportConfig {
+                path: path.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_import_config(move |path| {
+            send(AppCommand::ImportConfig {
+                path: path.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_apply_hosts(move || send(AppCommand::ApplyHostsFile));
+    }
+    {
+        let send = send.clone();
+        ui.on_generate_certificates(move || send(AppCommand::GenerateLocalCertificates));
+    }
+    {
+        let send = send.clone();
+        ui.on_open_certificates_folder(move || send(AppCommand::OpenCertificatesFolder));
+    }
+    {
+        let send = send.clone();
+        ui.on_reset_settings(move || send(AppCommand::ResetSettings { confirmed: true }));
+    }
+    {
+        let send = send.clone();
+        ui.on_set_service_auto_start(move |id, enabled| {
+            send(AppCommand::SetServiceAutoStart {
+                id: id.to_string(),
+                enabled,
+            });
+        });
+    }
 }
 
 fn is_valid_port(port: i32) -> bool {
@@ -783,6 +839,12 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
     ui.set_runtime_managed(slint::ModelRc::new(slint::VecModel::from(runtime_managed)));
     ui.set_external_editor(state.external_editor.as_str().into());
     ui.set_close_to_tray(state.close_to_tray);
+    ui.set_hosts_file(state.hosts_file.as_str().into());
+    ui.set_hosts_preview(state.hosts_preview.as_str().into());
+    ui.set_certificates_dir(state.certificates_dir.as_str().into());
+    ui.set_ca_cert_path(state.ca_cert_path.as_str().into());
+    ui.set_ca_ready(state.ca_ready);
+    ui.set_trust_command(state.trust_command.as_str().into());
 
     let projects: Vec<ProjectRow> = state
         .projects
@@ -806,6 +868,7 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
                 path: project.path.as_str().into(),
                 last_opened_at: project.last_opened_at.as_str().into(),
                 has_devora_config: project.has_devora_config,
+                local_domain: project.local_domain.as_str().into(),
                 pinned_runtimes_summary: pinned_runtimes_summary.into(),
                 linked_services_summary: linked_services_summary.into(),
             }
@@ -834,6 +897,7 @@ fn runtime_row(runtime: &RuntimeView) -> RuntimeRow {
         last_validated_at: runtime.last_validated_at.as_str().into(),
         can_set_default: !runtime.is_default
             && runtime.validation_status == ValidationStatus::Valid,
+        update_available: runtime.available_update.as_str().into(),
     }
 }
 
@@ -889,5 +953,6 @@ fn service_row(service: &ServiceView) -> ServiceRow {
         can_open_web_ui: status == ServiceStatus::Running && !service.web_ui_url.is_empty(),
         can_remove: !has_pid,
         can_reload: service.can_reload,
+        auto_start: service.auto_start,
     }
 }

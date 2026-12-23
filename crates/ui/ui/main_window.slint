@@ -3,6 +3,7 @@ import { Sidebar } from "components/sidebar.slint";
 import {
     AddRuntimeDialog,
     AddServiceDialog,
+    ConfirmActionDialog,
     ConfirmRemoveDialog,
     ConfirmRemoveRuntimeDialog,
     EditPortsDialog,
@@ -85,6 +86,12 @@ export component MainWindow inherits Window {
     in property <int> services-running: 0;
     in property <int> services-failed: 0;
     in property <int> services-conflicts: 0;
+    in property <string> hosts-file: "";
+    in property <string> hosts-preview: "";
+    in property <string> certificates-dir: "";
+    in property <string> ca-cert-path: "";
+    in property <bool> ca-ready: false;
+    in property <string> trust-command: "";
 
     // Tahap 1 state
     in property <[ServiceRow]> services;
@@ -101,6 +108,7 @@ export component MainWindow inherits Window {
     in property <[ProjectRow]> projects;
     in-out property <string> external-editor: "code";
     in-out property <bool> close-to-tray: true;
+    in-out property <string> config-path: "";
     in-out property <string> project-cmd-id: "";
     in-out property <string> project-cmd-title: "";
     in-out property <string> project-cmd-stdout: "";
@@ -145,12 +153,16 @@ export component MainWindow inherits Window {
     in-out property <string> remove-runtime-name: "";
     in-out property <string> remove-runtime-source: "";
     in-out property <string> remove-runtime-install-dir: "";
+    in-out property <bool> show-apply-hosts: false;
+    in-out property <bool> show-reset-settings: false;
     out property <bool> any-modal-open: root.show-add-dialog
         || root.show-logs
         || root.show-edit
         || root.show-remove
         || root.show-add-runtime-dialog
-        || root.show-remove-runtime;
+        || root.show-remove-runtime
+        || root.show-apply-hosts
+        || root.show-reset-settings;
 
     // Existing callbacks
     callback open-logs-folder();
@@ -199,6 +211,16 @@ export component MainWindow inherits Window {
     callback update-external-editor(string);
     callback update-close-to-tray(bool);
 
+    // P1 callbacks
+    callback set-project-local-domain(string, string);
+    callback export-config(string);
+    callback import-config(string);
+    callback apply-hosts();
+    callback generate-certificates();
+    callback open-certificates-folder();
+    callback reset-settings();
+    callback set-service-auto-start(string, bool);
+
     FocusScope {
         width: 100%;
         height: 100%;
@@ -210,7 +232,9 @@ export component MainWindow inherits Window {
 
             Sidebar {
             current-page: root.current-page;
-            navigate(page) => { root.current-page = page; }
+            navigate(page) => {
+                root.current-page = page;
+            }
         }
 
         Rectangle {
@@ -303,6 +327,7 @@ export component MainWindow inherits Window {
                         open-web-ui(id) => { root.open-web-ui(id); }
                         cancel-install() => { root.cancel-install(); }
                         copy-text(label, text) => { root.copy-text(label, text); }
+                        set-auto-start(id, enabled) => { root.set-service-auto-start(id, enabled); }
                     }
                     if root.current-page == 2 : RuntimesView {
                         x: 0px;
@@ -364,6 +389,7 @@ export component MainWindow inherits Window {
                         link-service(pid, sid) => { root.link-project-service(pid, sid); }
                         unlink-service(pid, sid) => { root.unlink-project-service(pid, sid); }
                         copy-text(label, text) => { root.copy-text(label, text); }
+                        set-local-domain(id, domain) => { root.set-project-local-domain(id, domain); }
                     }
                     if root.current-page == 4 : PortsView {
                         x: 0px;
@@ -389,6 +415,13 @@ export component MainWindow inherits Window {
                         slint-version: root.slint-version;
                         external-editor: root.external-editor;
                         close-to-tray: root.close-to-tray;
+                        hosts-file: root.hosts-file;
+                        hosts-preview: root.hosts-preview;
+                        certificates-dir: root.certificates-dir;
+                        ca-cert-path: root.ca-cert-path;
+                        ca-ready: root.ca-ready;
+                        trust-command: root.trust-command;
+                        config-path: root.config-path;
                         open-logs-folder => { root.open-logs-folder(); }
                         open-data-folder => { root.open-data-folder(); }
                         copy-text(label, text) => { root.copy-text(label, text); }
@@ -397,6 +430,12 @@ export component MainWindow inherits Window {
                             root.close-to-tray = enabled;
                             root.update-close-to-tray(enabled);
                         }
+                        export-config(path) => { root.export-config(path); }
+                        import-config(path) => { root.import-config(path); }
+                        request-apply-hosts() => { root.show-apply-hosts = true; }
+                        generate-certificates() => { root.generate-certificates(); }
+                        open-certificates-folder() => { root.open-certificates-folder(); }
+                        request-reset-settings() => { root.show-reset-settings = true; }
                     }
                 }
 
@@ -627,6 +666,47 @@ export component MainWindow inherits Window {
             confirm() => {
                 root.remove-runtime(root.remove-runtime-id);
                 root.show-remove-runtime = false;
+            }
+        }
+    }
+    // Confirm apply hosts file modal overlay
+    if root.show-apply-hosts : ModalOverlay {
+        escape-pressed() => { root.show-apply-hosts = false; }
+
+        ConfirmActionDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            title: "Apply hosts file changes?";
+            message: "Devora will update only its marked block in " + root.hosts-file + ". Administrator/root privileges may be required.";
+            detail: root.hosts-preview;
+            confirm-label: "Apply to Hosts File";
+            cancel() => { root.show-apply-hosts = false; }
+            confirm() => {
+                root.show-apply-hosts = false;
+                root.apply-hosts();
+            }
+        }
+    }
+
+    // Confirm reset settings modal overlay
+    if root.show-reset-settings : ModalOverlay {
+        escape-pressed() => { root.show-reset-settings = false; }
+
+        ConfirmActionDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            title: "Reset Devora settings?";
+            message: "This resets preferences such as external editor and close-to-tray. Registered projects, services, runtimes, and all files on disk are kept. External runtimes are never deleted.";
+            detail: "This action cannot be undone.";
+            confirm-label: "Reset Settings";
+            cancel() => { root.show-reset-settings = false; }
+            confirm() => {
+                root.show-reset-settings = false;
+                root.reset-settings();
             }
         }
     }

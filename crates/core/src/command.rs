@@ -135,6 +135,28 @@ pub enum AppCommand {
     WriteProjectConfig {
         id: String,
     },
+
+    // P1: config export/import, local domains, autostart
+    ExportConfig {
+        path: String,
+    },
+    ImportConfig {
+        path: String,
+    },
+    ResetSettings {
+        confirmed: bool,
+    },
+    SetProjectLocalDomain {
+        id: String,
+        domain: String,
+    },
+    ApplyHostsFile,
+    GenerateLocalCertificates,
+    OpenCertificatesFolder,
+    SetServiceAutoStart {
+        id: String,
+        enabled: bool,
+    },
 }
 
 impl AppCommand {
@@ -180,6 +202,14 @@ impl AppCommand {
             Self::OpenProjectTerminal { .. } => "open_project_terminal",
             Self::RunProjectCommand { .. } => "run_project_command",
             Self::WriteProjectConfig { .. } => "write_project_config",
+            Self::ExportConfig { .. } => "export_config",
+            Self::ImportConfig { .. } => "import_config",
+            Self::ResetSettings { .. } => "reset_settings",
+            Self::SetProjectLocalDomain { .. } => "set_project_local_domain",
+            Self::ApplyHostsFile => "apply_hosts_file",
+            Self::GenerateLocalCertificates => "generate_local_certificates",
+            Self::OpenCertificatesFolder => "open_certificates_folder",
+            Self::SetServiceAutoStart { .. } => "set_service_auto_start",
         }
     }
 }

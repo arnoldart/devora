@@ -27,6 +27,7 @@ export struct ServiceRow {
     can-open-web-ui: bool,
     can-remove: bool,
     can-reload: bool,
+    auto-start: bool,
 }
 
 export struct DetectedRow {
@@ -71,6 +72,7 @@ export struct RuntimeRow {
     validation-label: string,
     last-validated-at: string,
     can-set-default: bool,
+    update-available: string,
 }
 
 export struct DetectedRuntimeRow {
@@ -99,6 +101,7 @@ export struct ProjectRow {
     path: string,
     last-opened-at: string,
     has-devora-config: bool,
+    local-domain: string,
     pinned-runtimes-summary: string,
     linked-services-summary: string,
 }

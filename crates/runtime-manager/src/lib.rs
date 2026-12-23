@@ -22,8 +22,8 @@ use devora_platform::AppDirectories;
 pub use adapters::{GoAdapter, NodejsAdapter, PhpAdapter, PythonAdapter};
 pub use detection::install_dir_for;
 pub use manifest::{
-    find_checksum, manifest_for, platform_key, RuntimeManifest, RuntimeManifestArtifact,
-    RuntimeManifestVersion,
+    find_checksum, is_newer_version, manifest_for, platform_key, RuntimeManifest,
+    RuntimeManifestArtifact, RuntimeManifestVersion,
 };
 pub use types::{DetectedRuntime, RuntimeAdapter, RuntimeEnv, RuntimeVersion};
 

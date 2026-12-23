@@ -89,6 +89,33 @@ pub fn manifest_for(runtime_type: RuntimeType) -> Option<RuntimeManifest> {
     toml::from_str(raw).ok()
 }
 
+/// True when `candidate` is a strictly newer semantic version than `current`.
+/// Numeric dot-separated components are compared; pre-release suffixes are ignored.
+pub fn is_newer_version(candidate: &str, current: &str) -> bool {
+    fn parts(version: &str) -> Vec<u64> {
+        version
+            .trim()
+            .trim_start_matches('v')
+            .split('-')
+            .next()
+            .unwrap_or("")
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    }
+    let candidate = parts(candidate);
+    let current = parts(current);
+    let len = candidate.len().max(current.len());
+    for index in 0..len {
+        let left = candidate.get(index).copied().unwrap_or(0);
+        let right = current.get(index).copied().unwrap_or(0);
+        if left != right {
+            return left > right;
+        }
+    }
+    false
+}
+
 /// Look up the SHA-256 of `file_name` in a `SHASUMS256.txt`-style document.
 pub fn find_checksum(shasums: &str, file_name: &str) -> Option<String> {
     for line in shasums.lines() {
@@ -157,6 +184,15 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("Windows"));
+    }
+
+    #[test]
+    fn compares_semantic_versions() {
+        assert!(is_newer_version("24.24.0", "22.24.0"));
+        assert!(is_newer_version("v8.4.29", "8.3.38"));
+        assert!(!is_newer_version("22.24.0", "22.24.0"));
+        assert!(!is_newer_version("22.24.0", "24.24.0"));
+        assert!(is_newer_version("1.10.0", "1.9.9"));
     }
 
     #[test]

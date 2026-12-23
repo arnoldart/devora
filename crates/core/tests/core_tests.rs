@@ -962,3 +962,193 @@ fn runtime_reconciliation_marks_missing_binary_invalid_on_startup() {
     );
     assert!(state.runtimes[0].is_default);
 }
+
+#[test]
+fn export_and_import_config_commands_roundtrip_settings() {
+    let (temp, mut core) = test_core();
+    let export_path = temp.path().join("backup").join("devora-config.json");
+
+    let events = run_command(
+        &mut core,
+        AppCommand::UpdateSetting {
+            key: "external_editor".to_string(),
+            value: "zed".to_string(),
+        },
+    );
+    assert!(matches!(events.as_slice(), [AppEvent::StateUpdated(_)]));
+
+    let events = run_command(
+        &mut core,
+        AppCommand::ExportConfig {
+            path: export_path.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events)
+        .unwrap_or("")
+        .contains("Exported configuration"));
+    assert!(export_path.is_file());
+
+    let events = run_command(&mut core, AppCommand::ResetSettings { confirmed: true });
+    assert!(notice(&events).is_some());
+    assert_eq!(core.snapshot().unwrap().external_editor, "code");
+
+    let events = run_command(
+        &mut core,
+        AppCommand::ImportConfig {
+            path: export_path.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events)
+        .unwrap_or("")
+        .contains("Imported 1 settings"));
+    assert_eq!(core.snapshot().unwrap().external_editor, "zed");
+}
+
+#[test]
+fn reset_settings_requires_confirmation_and_keeps_registry() {
+    let (_temp, mut core) = test_core();
+    let first_run = core
+        .database()
+        .settings()
+        .get("app.first_run_at")
+        .unwrap()
+        .unwrap();
+    run_command(
+        &mut core,
+        AppCommand::UpdateSetting {
+            key: "external_editor".to_string(),
+            value: "nvim".to_string(),
+        },
+    );
+    core.database()
+        .services()
+        .upsert(&sample_service("svc-keep", vec![]))
+        .unwrap();
+
+    let events = run_command(&mut core, AppCommand::ResetSettings { confirmed: false });
+    assert!(error(&events).unwrap_or("").contains("confirmation"));
+    assert_eq!(core.snapshot().unwrap().external_editor, "nvim");
+
+    let events = run_command(&mut core, AppCommand::ResetSettings { confirmed: true });
+    assert!(notice(&events).is_some());
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.external_editor, "code");
+    assert_eq!(state.services.len(), 1);
+    assert_eq!(
+        core.database()
+            .settings()
+            .get("app.first_run_at")
+            .unwrap()
+            .as_deref(),
+        Some(first_run.as_str())
+    );
+}
+
+#[test]
+fn project_local_domain_validates_and_updates_hosts_preview() {
+    let (temp, mut core) = test_core();
+    let project_dir = temp.path().join("my-app");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterProject {
+            name: Some("My App".to_string()),
+            path: project_dir.to_string_lossy().to_string(),
+        },
+    );
+    let project_id = match last_state(&events) {
+        Some(state) => state.projects[0].id.clone(),
+        None => panic!("expected state after register: {events:?}"),
+    };
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetProjectLocalDomain {
+            id: project_id.clone(),
+            domain: "MyApp.test".to_string(),
+        },
+    );
+    assert!(notice(&events).unwrap_or("").contains("myapp.test"));
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.projects[0].local_domain, "myapp.test");
+    assert!(state.hosts_preview.contains("127.0.0.1 myapp.test"));
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetProjectLocalDomain {
+            id: project_id.clone(),
+            domain: "example.com".to_string(),
+        },
+    );
+    assert!(error(&events).is_some());
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetProjectLocalDomain {
+            id: project_id,
+            domain: String::new(),
+        },
+    );
+    assert!(notice(&events).unwrap_or("").contains("Cleared"));
+    assert_eq!(core.snapshot().unwrap().projects[0].local_domain, "");
+}
+
+#[test]
+fn service_auto_start_is_opt_in_and_persists() {
+    let (_temp, mut core) = test_core();
+    core.database()
+        .services()
+        .upsert(&sample_service("svc-auto", vec![]))
+        .unwrap();
+    let state = core.snapshot().unwrap();
+    assert!(!state.services[0].auto_start);
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetServiceAutoStart {
+            id: "svc-auto".to_string(),
+            enabled: true,
+        },
+    );
+    assert!(notice(&events).is_some());
+    assert!(core.snapshot().unwrap().services[0].auto_start);
+
+    run_command(
+        &mut core,
+        AppCommand::SetServiceAutoStart {
+            id: "svc-auto".to_string(),
+            enabled: false,
+        },
+    );
+    assert!(!core.snapshot().unwrap().services[0].auto_start);
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_reports_available_runtime_update_from_manifest() {
+    let (temp, mut core) = test_core();
+    let node = write_fake_node(&temp.path().join("node"), "22.0.0");
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            executable_path: node.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events).is_some(), "register failed: {events:?}");
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.runtimes.len(), 1);
+    assert_eq!(state.runtimes[0].available_update, "24.24.0");
+}
+
+#[test]
+fn generate_local_certificates_command_creates_ca_and_server_cert() {
+    let (_temp, mut core) = test_core();
+    let events = run_command(&mut core, AppCommand::GenerateLocalCertificates);
+    assert!(notice(&events).unwrap_or("").contains("certificates ready"));
+    let state = core.snapshot().unwrap();
+    assert!(state.ca_ready);
+    assert!(std::path::Path::new(&state.ca_cert_path).is_file());
+    assert!(std::path::Path::new(&state.server_cert_path).is_file());
+    assert!(state.trust_command.contains("devora-ca.crt"));
+}
