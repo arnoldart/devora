@@ -1176,6 +1176,72 @@ fn registers_java_runtime_and_reports_detection_only_manifest() {
         .any(|option| option.runtime_type == RuntimeType::Java && !option.available));
 }
 
+#[cfg(unix)]
+#[test]
+fn registers_p2_runtimes_from_local_detection() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (temp, mut core) = test_core();
+    let cases = [
+        (
+            "rustc",
+            RuntimeType::Rust,
+            "rustc 1.85.0 (4d91de4e4 2025-02-17)\n",
+            "1.85.0",
+        ),
+        (
+            "ruby",
+            RuntimeType::Ruby,
+            "ruby 3.3.0 (2023-12-25 revision 5124f9ac75)\n",
+            "3.3.0",
+        ),
+        ("bun", RuntimeType::Bun, "1.2.0\n", "1.2.0"),
+        (
+            "deno",
+            RuntimeType::Deno,
+            "deno 2.1.0 (stable, release)\n",
+            "2.1.0",
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (name, runtime_type, output, expected_version) in cases {
+        let dir = temp.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join(name);
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '%s' '{output}'; fi\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let events = run_command(
+            &mut core,
+            AppCommand::RegisterDetectedRuntime {
+                runtime_type,
+                executable_path: script.to_string_lossy().to_string(),
+            },
+        );
+        assert!(
+            notice(&events).is_some(),
+            "register {name} failed: {events:?}"
+        );
+        expected.push((runtime_type, expected_version));
+    }
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.runtimes.len(), 4);
+    for (runtime_type, expected_version) in expected {
+        assert!(state
+            .runtimes
+            .iter()
+            .any(|runtime| runtime.runtime_type == runtime_type
+                && runtime.version == expected_version));
+        assert!(state
+            .runtime_managed_options
+            .iter()
+            .any(|option| option.runtime_type == runtime_type && !option.available));
+    }
+}
+
 #[test]
 fn generate_local_certificates_command_creates_ca_and_server_cert() {
     let (_temp, mut core) = test_core();

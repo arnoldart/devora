@@ -1,0 +1,5 @@
+id = "rust"
+name = "Rust"
+description = "Rust toolchain (rustc) detected from PATH, rustup (~/.cargo/bin), or common installation directories."
+managed_install_note = "Rust is currently supported via local detection (rustup, Homebrew, system packages, or PATH)."
+versions = []

@@ -43,7 +43,7 @@ export component RuntimesView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Detect and manage multiple versions of PHP, Node.js, Python, Go, and Java. Setting a default runtime never modifies your system PATH.";
+                    text: "Detect and manage multiple versions of PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, and Deno. Setting a default runtime never modifies your system PATH.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
@@ -128,7 +128,7 @@ export component RuntimesView {
                             color: Theme.text;
                         }
                         Text {
-                            text: "Use \"Add / Detect Runtime\" to register an existing PHP, Node.js, Python, Go, or Java installation, or install a managed version of Node.js (and PHP on Windows).";
+                            text: "Use \"Add / Detect Runtime\" to register an existing PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, or Deno installation, or install a managed version of Node.js (and PHP on Windows).";
                             font-size: Theme.font-sm;
                             color: Theme.text-muted;
                             wrap: word-wrap;
@@ -324,7 +324,7 @@ export component RuntimesView {
                 }
 
                 if root.detected-runtimes.length == 0 : Text {
-                    text: "No PHP, Node.js, Python, Go, or Java installation detected in PATH, version managers, or common locations.";
+                    text: "No PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, or Deno installation detected in PATH, version managers, or common locations.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;

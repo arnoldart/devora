@@ -63,17 +63,25 @@ Dokumen ini mencatat fitur Quick Win dan P1 yang diimplementasikan setelah rilis
 - Default port `127.0.0.1:11211`, start command `-p <port> -l 127.0.0.1 -U 0 -m 64`, stop via sinyal terminate dengan timeout 5 detik, health check TCP, dan connection URI `memcached://127.0.0.1:<port>`.
 - Managed install belum ditawarkan; manifest menjelaskan dukungan deteksi lokal.
 
+## 8. Runtime Tambahan P2 (Rust, Ruby, Bun, Deno)
+
+- `RuntimeType::Rust`, `Ruby`, `Bun`, dan `Deno` ditambahkan ke domain, manifest masing-masing (`manifests/runtimes/{rust,ruby,bun,deno}.toml`), dan adapter terpisah.
+- Deteksi eksternal read-only dari PATH, lokasi instalasi umum, serta direktori khas: `~/.cargo/bin` (rustup), `~/.rbenv/shims` dan `~/.gem/bin`, `~/.bun/bin`, `~/.deno/bin`.
+- Validasi versi dari `rustc --version`, `ruby --version`, `bun --version`, dan `deno --version`.
+- `resolve_env` menambahkan direktori binary ke PATH overlay; untuk Rust, `CARGO_HOME` diisi bila `install_dir` adalah `.cargo`.
+- Managed install belum ditawarkan; manifest menjelaskan dukungan deteksi lokal.
+
 ## Verifikasi
 
 - `cargo fmt --all -- --check` — lulus.
 - `cargo clippy --workspace --all-targets -- -D warnings` — lulus.
-- `cargo test --workspace` — seluruh test lulus (core integration 31 passed, `devora-platform` 11, `devora-runtime-manager` 18, `devora-service-manager` 23; 7 e2e ignored).
+- `cargo test --workspace` — seluruh test lulus (core integration 32 passed, `devora-platform` 11, `devora-runtime-manager` 20, `devora-service-manager` 23; 7 e2e ignored).
 - `cargo-deny` tidak tersedia di lingkungan lokal; lisensi dependency baru (`rcgen`: MIT OR Apache-2.0) kompatibel dengan allowlist `deny.toml`.
 
 ## Catatan & Batasan
 
 - Penulisan `/etc/hosts` dan trust store tidak melakukan elevasi otomatis; pengguna menjalankan perintah trust secara manual dan memberi konfirmasi sebelum apply hosts.
 - Autostart level OS hanya membuat entri login per-user untuk meluncurkan aplikasi Devora; bukan pendaftaran service OS (launchd/systemd/Windows Service).
-- Java dan Memcached saat ini hanya didukung lewat deteksi instalasi lokal (belum managed install).
+- Java, Rust, Ruby, Bun, Deno, dan Memcached saat ini hanya didukung lewat deteksi instalasi lokal (belum managed install).
 - System Monitor (FR-DASH-04) tetap dihapus sesuai keputusan pengguna.
 - Belum dilakukan pengujian visual runtime langsung untuk tata letak baru di Windows/Linux.
