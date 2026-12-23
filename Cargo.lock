@@ -1121,6 +1121,7 @@ dependencies = [
  "devora-logging",
  "devora-platform",
  "devora-ui",
+ "libc",
  "slint",
  "tokio",
  "tracing",

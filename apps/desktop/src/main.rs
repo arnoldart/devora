@@ -18,6 +18,13 @@ use devora_ui::{
 use slint::{CloseRequestResponse, ComponentHandle};
 use tokio::sync::mpsc;
 
+#[cfg(target_os = "macos")]
+mod allocator;
+
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static GLOBAL_ALLOCATOR: allocator::LargeMmapAllocator = allocator::LargeMmapAllocator;
+
 #[derive(Clone)]
 struct UiHandles {
     window_slot: Rc<RefCell<Option<MainWindow>>>,
@@ -29,6 +36,9 @@ struct UiHandles {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let startup = std::time::Instant::now();
+    // Release the native window and framebuffer when the main window is hidden
+    // (close-to-tray) instead of keeping them alive for a later show().
+    std::env::set_var("SLINT_DESTROY_WINDOW_ON_HIDE", "1");
     let platform = devora_platform::detect_platform();
 
     // Resolve directories and load config before applying overrides.
@@ -180,6 +190,9 @@ fn create_window(handles: &UiHandles) -> Result<MainWindow, slint::PlatformError
                 let window = slot.borrow_mut().take();
                 let dropped = window.is_some();
                 drop(window);
+                // Wake the event loop once more so AppKit finishes tearing down
+                // the destroyed window and releases its backing buffer.
+                slint::Timer::single_shot(Duration::from_millis(500), || {});
                 tracing::info!(dropped, "Main window closed to tray");
             });
             CloseRequestResponse::HideWindow
