@@ -214,8 +214,17 @@ fn scan_services_emits_state_with_detected_list() {
 #[test]
 fn check_port_reports_in_use_then_available() {
     let (_temp, mut core) = test_core();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    // Pick an ephemeral port that is free on both IPv4 (127.0.0.1) and IPv6 (::1),
+    // matching `tcp_port_available`'s dual-stack loopback check.
+    let (listener, port) = (0..32)
+        .find_map(|_| {
+            let v4 = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+            let port = v4.local_addr().ok()?.port();
+            let v6 = std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)).ok()?;
+            drop(v6);
+            Some((v4, port))
+        })
+        .expect("find free dual-stack loopback port");
 
     let events = run_command(&mut core, AppCommand::CheckPort { port });
     match &events[0] {
