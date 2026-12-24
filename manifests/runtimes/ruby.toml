@@ -1,0 +1,5 @@
+id = "ruby"
+name = "Ruby"
+description = "Ruby runtime detected from PATH, Homebrew, or common installation directories."
+managed_install_note = "Ruby is currently supported via local detection (Homebrew, rbenv, system packages, or PATH)."
+versions = []

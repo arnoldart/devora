@@ -43,7 +43,7 @@ export component RuntimesView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Detect and manage multiple versions of PHP and Node.js. Setting a default runtime never modifies your system PATH.";
+                    text: "Detect and manage multiple versions of PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, and Deno. Setting a default runtime never modifies your system PATH.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
@@ -128,7 +128,7 @@ export component RuntimesView {
                             color: Theme.text;
                         }
                         Text {
-                            text: "Use \"Add / Detect Runtime\" to register an existing PHP or Node.js installation, or install a managed version of Node.js (and PHP on Windows).";
+                            text: "Use \"Add / Detect Runtime\" to register an existing PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, or Deno installation, or install a managed version of Node.js (and PHP on Windows).";
                             font-size: Theme.font-sm;
                             color: Theme.text-muted;
                             wrap: word-wrap;
@@ -168,6 +168,10 @@ export component RuntimesView {
                             if runtime.is-default : InlineStatusBadge {
                                 label: "Default";
                                 tone: "accent";
+                            }
+                            if runtime.update-available != "" : InlineStatusBadge {
+                                label: "Update " + runtime.update-available;
+                                tone: "warning";
                             }
                             Rectangle {
                                 height: 24px;
@@ -223,6 +227,29 @@ export component RuntimesView {
                             text: "Last validated: " + runtime.last-validated-at;
                             font-size: Theme.font-xs;
                             color: Theme.text-muted;
+                        }
+
+                        if runtime.update-available != "" : Rectangle {
+                            background: Theme.warning-soft;
+                            border-radius: Theme.radius-sm;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 2px;
+
+                                Text {
+                                    text: "Update available: " + runtime.update-available;
+                                    font-size: Theme.font-xs;
+                                    font-weight: 700;
+                                    color: Theme.warning;
+                                }
+                                Text {
+                                    text: "A newer managed version is listed in the manifest. Nothing is updated automatically; install it from \"Add / Detect Runtime\" → Install Managed when you choose.";
+                                    font-size: Theme.font-xs;
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                }
+                            }
                         }
 
                         if runtime.validation-status == "invalid" : Rectangle {
@@ -297,7 +324,7 @@ export component RuntimesView {
                 }
 
                 if root.detected-runtimes.length == 0 : Text {
-                    text: "No PHP or Node.js installation detected in PATH, version managers, or common locations.";
+                    text: "No PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, or Deno installation detected in PATH, version managers, or common locations.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;

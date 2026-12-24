@@ -1,5 +1,7 @@
 import { Theme } from "../theme.slint";
-import { AboutSlint, Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { DangerButton } from "../components/controls.slint";
+import { InlineStatusBadge } from "../components/status_badge.slint";
+import { AboutSlint, Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 
 component PathRow inherits Rectangle {
     in property <string> label;
@@ -49,11 +51,29 @@ export component SettingsView {
     in property <string> config-dir: "";
     in property <string> app-version: "";
     in property <string> slint-version: "";
+    in property <string> hosts-file: "";
+    in property <string> hosts-preview: "";
+    in property <string> certificates-dir: "";
+    in property <string> ca-cert-path: "";
+    in property <bool> ca-ready: false;
+    in property <string> trust-command: "";
+    in property <bool> os-autostart: false;
+    in property <string> os-autostart-location: "";
     in-out property <string> external-editor: "code";
+    in-out property <bool> close-to-tray: true;
+    in-out property <string> config-path: "";
     callback open-logs-folder();
     callback open-data-folder();
     callback copy-text(string, string);
     callback update-external-editor(string);
+    callback update-close-to-tray(bool);
+    callback update-os-autostart(bool);
+    callback export-config(string);
+    callback import-config(string);
+    callback request-apply-hosts();
+    callback generate-certificates();
+    callback open-certificates-folder();
+    callback request-reset-settings();
 
     sv := ScrollView {
         width: 100%;
@@ -146,6 +166,253 @@ export component SettingsView {
                         Button {
                             text: "Save";
                             clicked => { root.update-external-editor(root.external-editor); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        CheckBox {
+                            text: "Close window to system tray";
+                            checked <=> root.close-to-tray;
+                            toggled => { root.update-close-to-tray(root.close-to-tray); }
+                        }
+                        Text {
+                            text: "When enabled, closing the window keeps Devora running in the system tray so services stay manageable. Disable to quit the app when the window is closed.";
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        CheckBox {
+                            text: "Launch Devora automatically when I sign in";
+                            checked: root.os-autostart;
+                            toggled => { root.update-os-autostart(self.checked); }
+                        }
+                        Text {
+                            text: "Opt-in and disabled by default. Creates a per-user login entry only; no system-wide service or administrator privileges are required. Services marked \"Start automatically when Devora launches\" start with it.";
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                        if root.os-autostart-location != "" : Text {
+                            text: "Login entry: " + root.os-autostart-location;
+                            font-size: Theme.font-xs;
+                            font-family: "monospace";
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: "Configuration Backup";
+                        font-size: Theme.font-md;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Export non-sensitive preferences and project metadata as JSON, or import settings from a previous export. Leave the path empty to use <data-dir>/devora-config.json.";
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        LineEdit {
+                            text <=> root.config-path;
+                            placeholder-text: "Default: <data-dir>/devora-config.json";
+                            accessible-label: "Configuration file path";
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            text: "Export Config";
+                            clicked => { root.export-config(root.config-path); }
+                        }
+                        Button {
+                            text: "Import Config";
+                            clicked => { root.import-config(root.config-path); }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: "Local Domain & HTTPS";
+                        font-size: Theme.font-md;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Project .test domains are written only inside a marked block in " + root.hosts-file + ". Devora never touches other entries.";
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        background: Theme.surface-muted;
+                        border-radius: Theme.radius-sm;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+
+                            Text {
+                                text: "Hosts preview";
+                                font-size: Theme.font-xs;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: root.hosts-preview;
+                                font-size: Theme.font-xs;
+                                font-family: "monospace";
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Button {
+                            text: "Copy Hosts Preview";
+                            clicked => { root.copy-text("Hosts preview", root.hosts-preview); }
+                        }
+                        Button {
+                            text: "Apply to Hosts File…";
+                            clicked => { root.request-apply-hosts(); }
+                        }
+                    }
+                    Text {
+                        text: "Applying requires administrator/root privileges and explicit confirmation. Only the marked Devora block is replaced.";
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        InlineStatusBadge {
+                            label: root.ca-ready ? "Local CA ready" : "Local CA not generated";
+                            tone: root.ca-ready ? "success" : "neutral";
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+                        }
+                        Button {
+                            text: "Generate / Refresh Certificates";
+                            clicked => { root.generate-certificates(); }
+                        }
+                        Button {
+                            text: "Open Certificates Folder";
+                            clicked => { root.open-certificates-folder(); }
+                        }
+                    }
+                    if root.ca-cert-path != "" : PathRow {
+                        label: "Local CA certificate";
+                        value: root.ca-cert-path;
+                        action-label: "";
+                        copy(label, text) => { root.copy-text(label, text); }
+                    }
+                    Text {
+                        text: "Trust command (copy and run manually — Devora never modifies the OS trust store automatically):";
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.trust-command;
+                        font-size: Theme.font-xs;
+                        font-family: "monospace";
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Button {
+                            text: "Copy Trust Command";
+                            clicked => { root.copy-text("Trust command", root.trust-command); }
+                        }
+                        Text {
+                            text: "Server certificate: " + root.certificates-dir;
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: Theme.surface;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.danger.with-alpha(0.35);
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: "Reset";
+                        font-size: Theme.font-md;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Reset preferences such as external editor and close-to-tray behavior. Registered projects, services, runtimes, and all files on disk are kept; external runtimes are never deleted.";
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+
+                        DangerButton {
+                            text: "Reset Settings…";
+                            clicked => { root.request-reset-settings(); }
                         }
                     }
                 }

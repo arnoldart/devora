@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,11 +20,11 @@ use devora_runtime_manager::{self as runtime_mgr, RuntimeEnv, RuntimeManager};
 use devora_service_manager::{manifest_for, platform_key, DetectedService, ServiceManager};
 use tokio::sync::oneshot;
 
-use crate::{
-    AppCommand, AppEvent, AppState, CoreError, DetectedRuntimeView, DetectedServiceView,
-    ManagedOptionView, PortRowView, ProjectRuntimeView, ProjectServiceView, ProjectView,
-    RuntimeManagedOptionView, RuntimeView, ServiceView,
-};
+use crate::{local_domain, AppCommand, AppEvent, CoreError};
+
+mod snapshot;
+
+pub const CLOSE_TO_TRAY_SETTING_KEY: &str = "app.close_to_tray";
 
 struct InstallProgress {
     bytes: u64,
@@ -235,334 +235,6 @@ impl AppCore {
         &self.runtimes
     }
 
-    /// Build the current state snapshot from the actual registry and OS.
-    pub fn snapshot(&self) -> Result<AppState, CoreError> {
-        let services = self.db.services().list()?;
-        let active_records = self.db.processes().find_active()?;
-        let mut pid_by_owner: HashMap<String, u32> = HashMap::new();
-        for record in &active_records {
-            if record.owner_type == "service" {
-                pid_by_owner.insert(record.owner_id.clone(), record.pid);
-            }
-        }
-
-        let mut service_views = Vec::with_capacity(services.len());
-        let mut port_rows = Vec::new();
-        for service in &services {
-            let pid = pid_by_owner.get(&service.id).copied();
-            let adapter = self.services.adapter(service.service_type).ok();
-            let web_ui_url = adapter
-                .and_then(|adapter| adapter.web_ui_url(service))
-                .unwrap_or_default();
-            let connection_uri = adapter
-                .and_then(|adapter| adapter.connection_uri(service))
-                .unwrap_or_default();
-
-            let mut conflicts = Vec::new();
-            for port in &service.ports {
-                let (status_text, owner_text, in_use, message) = if let Some(pid) = pid {
-                    (
-                        "In use by this service".to_string(),
-                        format!("{} (PID {})", service.name, pid),
-                        true,
-                        String::new(),
-                    )
-                } else {
-                    let status = self.ports.check_port(&port.host, port.port, port.protocol);
-                    if status.available {
-                        (
-                            "Available".to_string(),
-                            "free".to_string(),
-                            false,
-                            String::new(),
-                        )
-                    } else {
-                        let owner = status.owner.describe();
-                        let message = format!(
-                            "Port {} ({}) is already in use by {} — change the instance port or stop that process",
-                            port.port, port.label, owner
-                        );
-                        conflicts.push(message.clone());
-                        ("Conflict".to_string(), owner, true, message)
-                    }
-                };
-                port_rows.push(PortRowView {
-                    label: port.label.clone(),
-                    host: port.host.clone(),
-                    port: port.port,
-                    service_name: service.name.clone(),
-                    status: status_text,
-                    owner: owner_text,
-                    message,
-                    in_use,
-                });
-            }
-
-            let can_reload = pid.is_some()
-                && service.status == ServiceStatus::Running
-                && adapter
-                    .and_then(|adapter| adapter.reload_command(service))
-                    .is_some();
-
-            service_views.push(ServiceView {
-                id: service.id.clone(),
-                service_type: service.service_type,
-                name: service.name.clone(),
-                source: service.source,
-                version: service.version.clone(),
-                binary_path: service.binary_path.clone(),
-                config_path: service.config_path.clone().unwrap_or_default(),
-                data_dir: service.data_dir.clone().unwrap_or_default(),
-                status: service.status,
-                log_dir: service.log_dir.clone(),
-                ports: service.ports.clone(),
-                conflicts,
-                web_ui_url,
-                connection_uri,
-                pid,
-                can_reload,
-            });
-        }
-
-        let detected_services = self
-            .detected
-            .iter()
-            .map(|detected| DetectedServiceView {
-                service_type: detected.service_type,
-                name: detected.name.clone(),
-                version: detected.version.clone(),
-                binary_path: detected.binary_path.to_string_lossy().to_string(),
-                source_hint: detected.source_hint.clone(),
-                registered: services.iter().any(|service| {
-                    service.service_type == detected.service_type
-                        && same_path(&service.binary_path, &detected.binary_path)
-                }),
-            })
-            .collect();
-
-        let managed_options = self.managed_options();
-        let service_running = services
-            .iter()
-            .filter(|service| service.status == ServiceStatus::Running)
-            .count();
-
-        let registered_runtimes = self.db.runtimes().list()?;
-        let runtime_views = registered_runtimes
-            .iter()
-            .map(|runtime| RuntimeView {
-                id: runtime.id.clone(),
-                runtime_type: runtime.runtime_type,
-                name: runtime.name(),
-                version: runtime.version.clone(),
-                source: runtime.source,
-                executable_path: runtime.executable_path.clone(),
-                install_dir: runtime.install_dir.clone().unwrap_or_default(),
-                os: runtime.os.clone(),
-                arch: runtime.arch.clone(),
-                is_default: runtime.is_default,
-                validation_status: runtime.validation_status,
-                last_validated_at: runtime.last_validated_at.clone().unwrap_or_default(),
-            })
-            .collect();
-        let detected_runtimes = self
-            .detected_runtimes
-            .iter()
-            .map(|detected| DetectedRuntimeView {
-                runtime_type: detected.runtime_type,
-                name: detected.name.clone(),
-                version: detected.version.clone(),
-                executable_path: detected.executable_path.to_string_lossy().to_string(),
-                install_dir: detected
-                    .install_dir
-                    .as_ref()
-                    .map(|dir| dir.to_string_lossy().to_string())
-                    .unwrap_or_default(),
-                source_hint: detected.source_hint.clone(),
-                available_binaries: detected.available_binaries.join(", "),
-                registered: registered_runtimes.iter().any(|runtime| {
-                    runtime.runtime_type == detected.runtime_type
-                        && same_path(&runtime.executable_path, &detected.executable_path)
-                }),
-            })
-            .collect();
-        let runtime_managed_options = self.runtime_managed_options();
-        let external_editor = self
-            .db
-            .settings()
-            .get(project_mgr::DEFAULT_EDITOR_SETTING_KEY)?
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| project_mgr::DEFAULT_EDITOR.to_string());
-
-        let registered_projects = self.db.projects().list()?;
-        let runtime_by_id: HashMap<&str, &RuntimeInstallation> = registered_runtimes
-            .iter()
-            .map(|rt| (rt.id.as_str(), rt))
-            .collect();
-        let service_by_id: HashMap<&str, &ServiceInstance> =
-            services.iter().map(|svc| (svc.id.as_str(), svc)).collect();
-        let mut projects = Vec::with_capacity(registered_projects.len());
-        for project in &registered_projects {
-            let pins = self.db.projects().list_runtime_pins(&project.id)?;
-            let pinned_runtimes = pins
-                .into_iter()
-                .filter_map(|pin| {
-                    let rt = runtime_by_id.get(pin.runtime_installation_id.as_str())?;
-                    Some(ProjectRuntimeView {
-                        runtime_type: pin.runtime_type,
-                        runtime_installation_id: pin.runtime_installation_id,
-                        label: rt.name(),
-                        version: rt.version.clone(),
-                    })
-                })
-                .collect();
-            let links = self.db.projects().list_service_links(&project.id)?;
-            let linked_services = links
-                .into_iter()
-                .filter_map(|link| {
-                    let svc = service_by_id.get(link.service_instance_id.as_str())?;
-                    Some(ProjectServiceView {
-                        service_instance_id: link.service_instance_id,
-                        name: svc.name.clone(),
-                        service_type: svc.service_type,
-                        status: svc.status,
-                    })
-                })
-                .collect();
-            let has_devora_config =
-                project_mgr::project_config_path(Path::new(&project.path)).is_file();
-            projects.push(ProjectView {
-                id: project.id.clone(),
-                name: project.name.clone(),
-                path: project.path.clone(),
-                last_opened_at: project.last_opened_at.clone().unwrap_or_default(),
-                has_devora_config,
-                pinned_runtimes,
-                linked_services,
-            });
-        }
-
-        Ok(AppState {
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
-            platform: self.platform.clone(),
-            data_dir: self.dirs.data.clone(),
-            logs_dir: self.dirs.logs.clone(),
-            config_dir: self.dirs.config.clone(),
-            runtimes_dir: self.dirs.runtimes.clone(),
-            services_dir: self.dirs.services.clone(),
-            service_total: services.len(),
-            service_running,
-            database_ready: true,
-            external_editor,
-            services: service_views,
-            detected_services,
-            managed_options,
-            port_rows,
-            runtimes: runtime_views,
-            detected_runtimes,
-            runtime_managed_options,
-            projects,
-        })
-    }
-
-    fn runtime_managed_options(&self) -> Vec<RuntimeManagedOptionView> {
-        let mut options = Vec::new();
-        let key = runtime_mgr::platform_key(&self.platform);
-        for manifest in self.runtimes.manifests() {
-            let Some(runtime_type) = RuntimeType::parse(&manifest.id) else {
-                continue;
-            };
-            let manifest_note = manifest.managed_install_note.clone().unwrap_or_default();
-            if manifest.versions.is_empty() {
-                options.push(RuntimeManagedOptionView {
-                    runtime_type,
-                    name: manifest.name.clone(),
-                    version: String::new(),
-                    size_bytes: None,
-                    available: false,
-                    note: manifest_note,
-                });
-                continue;
-            }
-            for version in &manifest.versions {
-                match version.artifacts.get(&key) {
-                    Some(artifact) => options.push(RuntimeManagedOptionView {
-                        runtime_type,
-                        name: manifest.name.clone(),
-                        version: version.version.clone(),
-                        size_bytes: artifact.size_bytes,
-                        available: true,
-                        note: manifest_note.clone(),
-                    }),
-                    None => {
-                        let platform_note =
-                            format!("No managed package is available for platform {key}.");
-                        let note = if manifest_note.is_empty() {
-                            platform_note
-                        } else {
-                            format!("{platform_note} {manifest_note}")
-                        };
-                        options.push(RuntimeManagedOptionView {
-                            runtime_type,
-                            name: manifest.name.clone(),
-                            version: version.version.clone(),
-                            size_bytes: None,
-                            available: false,
-                            note,
-                        });
-                    }
-                }
-            }
-        }
-        options
-    }
-
-    fn managed_options(&self) -> Vec<ManagedOptionView> {
-        let mut options = Vec::new();
-        for manifest in self.services.manifests() {
-            let Some(service_type) = ServiceType::parse(&manifest.id) else {
-                continue;
-            };
-            let key = platform_key(&self.platform);
-            match manifest.latest_version() {
-                Some(version) => match version.artifacts.get(&key) {
-                    Some(artifact) => options.push(ManagedOptionView {
-                        service_type,
-                        name: manifest.name.clone(),
-                        version: version.version.clone(),
-                        size_bytes: artifact.size_bytes,
-                        available: true,
-                        note: manifest.managed_install_note.clone().unwrap_or_default(),
-                    }),
-                    None => {
-                        let platform_note =
-                            format!("No managed package is available for platform {key}.");
-                        let note = match manifest.managed_install_note.clone() {
-                            Some(note) if !note.is_empty() => format!("{platform_note} {note}"),
-                            _ => platform_note,
-                        };
-                        options.push(ManagedOptionView {
-                            service_type,
-                            name: manifest.name.clone(),
-                            version: version.version.clone(),
-                            size_bytes: None,
-                            available: false,
-                            note,
-                        })
-                    }
-                },
-                None => options.push(ManagedOptionView {
-                    service_type,
-                    name: manifest.name.clone(),
-                    version: String::new(),
-                    size_bytes: None,
-                    available: false,
-                    note: manifest.managed_install_note.clone().unwrap_or_default(),
-                }),
-            }
-        }
-        options
-    }
-
     /// Handle a single UI command and return the events to forward to the UI.
     pub async fn handle_command(&mut self, command: AppCommand) -> Vec<AppEvent> {
         tracing::debug!(command = command.name(), "Handling command");
@@ -676,6 +348,21 @@ impl AppCore {
                 self.run_project_command_impl(&id, &command)
             }
             AppCommand::WriteProjectConfig { id } => self.write_project_config_impl(&id),
+            AppCommand::ExportConfig { path } => self.export_config_impl(&path),
+            AppCommand::ImportConfig { path } => self.import_config_impl(&path),
+            AppCommand::ResetSettings { confirmed } => self.reset_settings_impl(confirmed),
+            AppCommand::SetProjectLocalDomain { id, domain } => {
+                self.set_project_local_domain_impl(&id, &domain)
+            }
+            AppCommand::ApplyHostsFile => self.apply_hosts_file_impl(),
+            AppCommand::GenerateLocalCertificates => self.generate_certificates_impl(),
+            AppCommand::OpenCertificatesFolder => {
+                self.open_folder(local_domain::certificates_dir(&self.dirs), "certificates")
+            }
+            AppCommand::SetServiceAutoStart { id, enabled } => {
+                self.set_service_auto_start_impl(&id, enabled)
+            }
+            AppCommand::SetOsAutostart { enabled } => self.set_os_autostart_impl(enabled),
         }
     }
 
@@ -684,8 +371,8 @@ impl AppCore {
     /// nothing changed.
     pub fn tick(&mut self) -> Vec<AppEvent> {
         let mut events = Vec::new();
-        let exits = self.processes.poll(&self.db);
         let mut state_changed = false;
+        let exits = self.processes.poll(&self.db);
         for exit in &exits {
             self.apply_process_exit(exit);
             state_changed = true;
@@ -2213,7 +1900,12 @@ impl AppCore {
                 }
             }
         }
-        let config = project_mgr::ProjectConfig { runtimes, services };
+        let local_domain = self.db.projects().local_domain(id).unwrap_or_default();
+        let config = project_mgr::ProjectConfig {
+            runtimes,
+            services,
+            local_domain,
+        };
         match project_mgr::save_project_config(Path::new(&project.path), &config) {
             Ok(path) => {
                 let mut events = self.state_events();
@@ -2224,6 +1916,221 @@ impl AppCore {
             }
             Err(error) => error_event(error.to_string()),
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // P1: config export/import, reset, local domains, autostart
+    // -----------------------------------------------------------------------
+
+    fn config_file_path(&self, raw_path: &str) -> PathBuf {
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            self.dirs.data.join("devora-config.json")
+        } else {
+            PathBuf::from(trimmed)
+        }
+    }
+
+    fn export_config_impl(&self, raw_path: &str) -> Vec<AppEvent> {
+        let path = self.config_file_path(raw_path);
+        let json = match crate::export::export_config_json(&self.db) {
+            Ok(json) => json,
+            Err(error) => return error_event(error.to_string()),
+        };
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Err(error) = std::fs::create_dir_all(parent) {
+                    return error_event(format!(
+                        "Failed to create export directory {}: {error}",
+                        parent.display()
+                    ));
+                }
+            }
+        }
+        if let Err(error) = std::fs::write(&path, json) {
+            return error_event(format!("Failed to write {}: {error}", path.display()));
+        }
+        let mut events = self.state_events();
+        events.push(AppEvent::NoticeOccurred {
+            message: format!("Exported configuration to {}", path.display()),
+        });
+        events
+    }
+
+    fn import_config_impl(&self, raw_path: &str) -> Vec<AppEvent> {
+        let path = self.config_file_path(raw_path);
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(error) => {
+                return error_event(format!("Failed to read {}: {error}", path.display()))
+            }
+        };
+        match crate::export::import_settings_json(&self.db, &raw) {
+            Ok(count) => {
+                tracing::info!(count, path = %path.display(), "Imported configuration");
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: format!("Imported {count} settings from {}", path.display()),
+                });
+                events
+            }
+            Err(error) => error_event(error.to_string()),
+        }
+    }
+
+    fn reset_settings_impl(&self, confirmed: bool) -> Vec<AppEvent> {
+        if !confirmed {
+            return error_event("Resetting settings requires explicit confirmation");
+        }
+        match self.db.settings().clear_preferences() {
+            Ok(removed) => {
+                tracing::info!(removed, "Reset user preferences");
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: format!(
+                        "Reset {removed} preference(s). Projects, services, runtimes, and files on disk were kept."
+                    ),
+                });
+                events
+            }
+            Err(error) => error_event(format!("Failed to reset settings: {error}")),
+        }
+    }
+
+    fn set_project_local_domain_impl(&self, id: &str, raw_domain: &str) -> Vec<AppEvent> {
+        let project = match self.db.projects().find_by_id(id) {
+            Ok(Some(project)) => project,
+            Ok(None) => return error_event(format!("Project '{id}' was not found")),
+            Err(error) => return error_event(format!("Failed to load project: {error}")),
+        };
+        let domain = if raw_domain.trim().is_empty() {
+            None
+        } else {
+            match local_domain::validate_local_domain(raw_domain) {
+                Ok(domain) => Some(domain),
+                Err(error) => return error_event(error.to_string()),
+            }
+        };
+        if let Some(domain) = &domain {
+            match self.db.projects().find_project_using_domain(domain) {
+                Ok(Some(owner)) if owner != id => {
+                    return error_event(format!(
+                        "Local domain '{domain}' is already assigned to another project"
+                    ))
+                }
+                Ok(_) => {}
+                Err(error) => return error_event(format!("Failed to check domain: {error}")),
+            }
+        }
+        match self.db.projects().set_local_domain(id, domain.as_deref()) {
+            Ok(true) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: match &domain {
+                        Some(domain) => {
+                            format!("Assigned local domain {domain} to '{}'", project.name)
+                        }
+                        None => format!("Cleared local domain for '{}'", project.name),
+                    },
+                });
+                events
+            }
+            Ok(false) => error_event(format!("Project '{id}' was not found")),
+            Err(error) => error_event(format!("Failed to save local domain: {error}")),
+        }
+    }
+
+    fn apply_hosts_file_impl(&self) -> Vec<AppEvent> {
+        let domains: Vec<String> = match self.db.projects().list_local_domains() {
+            Ok(entries) => entries.into_iter().map(|(_, domain)| domain).collect(),
+            Err(error) => return error_event(format!("Failed to load local domains: {error}")),
+        };
+        match local_domain::apply_hosts_domains(&domains) {
+            Ok(path) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: if domains.is_empty() {
+                        format!("Removed Devora entries from {}", path.display())
+                    } else {
+                        format!(
+                            "Updated Devora block in {} for {} domain(s)",
+                            path.display(),
+                            domains.len()
+                        )
+                    },
+                });
+                events
+            }
+            Err(error) => error_event(error.to_string()),
+        }
+    }
+
+    fn generate_certificates_impl(&self) -> Vec<AppEvent> {
+        let domains: Vec<String> = match self.db.projects().list_local_domains() {
+            Ok(entries) => entries.into_iter().map(|(_, domain)| domain).collect(),
+            Err(error) => return error_event(format!("Failed to load local domains: {error}")),
+        };
+        match local_domain::ensure_certificates(&self.dirs, &domains) {
+            Ok(info) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: format!("Local certificates ready in {}", info.dir.display()),
+                });
+                events
+            }
+            Err(error) => error_event(error.to_string()),
+        }
+    }
+
+    fn set_service_auto_start_impl(&self, id: &str, enabled: bool) -> Vec<AppEvent> {
+        match self.db.services().set_auto_start(id, enabled) {
+            Ok(true) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: if enabled {
+                        "Service will start automatically when Devora launches".to_string()
+                    } else {
+                        "Service auto-start disabled".to_string()
+                    },
+                });
+                events
+            }
+            Ok(false) => error_event(format!("Service instance '{id}' was not found")),
+            Err(error) => error_event(format!("Failed to update auto-start: {error}")),
+        }
+    }
+
+    fn set_os_autostart_impl(&self, enabled: bool) -> Vec<AppEvent> {
+        match devora_platform::autostart::set_enabled(enabled) {
+            Ok(()) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::NoticeOccurred {
+                    message: if enabled {
+                        "Devora will launch automatically when you sign in. Services marked auto-start will start with it.".to_string()
+                    } else {
+                        "Devora login autostart disabled".to_string()
+                    },
+                });
+                events
+            }
+            Err(error) => error_event(format!("Failed to update OS login autostart: {error}")),
+        }
+    }
+
+    /// Start all services explicitly marked as auto-start. Called once at
+    /// application launch; services that fail to start emit normal error events.
+    pub async fn run_autostart(&mut self) -> Vec<AppEvent> {
+        let ids = match self.db.services().auto_start_ids() {
+            Ok(ids) => ids,
+            Err(error) => {
+                return error_event(format!("Failed to load auto-start services: {error}"))
+            }
+        };
+        let mut events = Vec::new();
+        for id in ids {
+            events.extend(self.start_service_impl(&id).await);
+        }
+        events
     }
 }
 

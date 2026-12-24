@@ -3,7 +3,7 @@ use devora_domain::{
     ProjectServiceLink, RuntimeInstallation, RuntimeType, ServiceInstance, ServicePort,
     ServiceStatus, ServiceType, ValidationStatus,
 };
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Params, Row};
 
 use crate::error::DatabaseError;
 use crate::migrations::now_rfc3339;
@@ -64,6 +64,21 @@ impl<'a> SettingsRepository<'a> {
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// Remove all user preferences while keeping first-run/platform metadata.
+    pub fn clear_preferences(&self) -> Result<usize, DatabaseError> {
+        let removed = self.conn.execute(
+            "DELETE FROM app_settings
+             WHERE key NOT IN (
+                 'app.first_run_at',
+                 'app.version',
+                 'platform.os',
+                 'platform.arch'
+             )",
+            [],
+        )?;
+        Ok(removed)
     }
 }
 
@@ -209,6 +224,38 @@ impl<'a> ServiceRepository<'a> {
             .conn
             .execute("DELETE FROM service_instances WHERE id = ?1", [id])?;
         Ok(deleted > 0)
+    }
+
+    pub fn set_auto_start(&self, id: &str, enabled: bool) -> Result<bool, DatabaseError> {
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM service_instances WHERE id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Ok(false);
+        }
+        if enabled {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO service_autostart (service_instance_id, created_at)
+                 VALUES (?1, ?2)",
+                params![id, now_rfc3339()],
+            )?;
+        } else {
+            self.conn.execute(
+                "DELETE FROM service_autostart WHERE service_instance_id = ?1",
+                [id],
+            )?;
+        }
+        Ok(true)
+    }
+
+    pub fn auto_start_ids(&self) -> Result<Vec<String>, DatabaseError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT service_instance_id FROM service_autostart ORDER BY created_at, service_instance_id")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 }
 
@@ -725,13 +772,31 @@ impl<'a> ProjectRepository<'a> {
         &self,
         project_id: &str,
     ) -> Result<Vec<ProjectRuntimePin>, DatabaseError> {
-        let mut stmt = self.conn.prepare(
+        self.query_runtime_pins(
             "SELECT project_id, runtime_type, runtime_installation_id
              FROM project_runtimes
              WHERE project_id = ?1
              ORDER BY runtime_type",
-        )?;
-        let rows = stmt.query_map([project_id], |row| {
+            [project_id],
+        )
+    }
+
+    pub fn list_all_runtime_pins(&self) -> Result<Vec<ProjectRuntimePin>, DatabaseError> {
+        self.query_runtime_pins(
+            "SELECT project_id, runtime_type, runtime_installation_id
+             FROM project_runtimes
+             ORDER BY project_id, runtime_type",
+            [],
+        )
+    }
+
+    fn query_runtime_pins(
+        &self,
+        sql: &str,
+        params: impl Params,
+    ) -> Result<Vec<ProjectRuntimePin>, DatabaseError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -796,18 +861,102 @@ impl<'a> ProjectRepository<'a> {
         &self,
         project_id: &str,
     ) -> Result<Vec<ProjectServiceLink>, DatabaseError> {
-        let mut stmt = self.conn.prepare(
+        self.query_service_links(
             "SELECT project_id, service_instance_id
              FROM project_services
              WHERE project_id = ?1
              ORDER BY service_instance_id",
-        )?;
-        let rows = stmt.query_map([project_id], |row| {
+            [project_id],
+        )
+    }
+
+    pub fn list_all_service_links(&self) -> Result<Vec<ProjectServiceLink>, DatabaseError> {
+        self.query_service_links(
+            "SELECT project_id, service_instance_id
+             FROM project_services
+             ORDER BY project_id, service_instance_id",
+            [],
+        )
+    }
+
+    fn query_service_links(
+        &self,
+        sql: &str,
+        params: impl Params,
+    ) -> Result<Vec<ProjectServiceLink>, DatabaseError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |row| {
             Ok(ProjectServiceLink {
                 project_id: row.get(0)?,
                 service_instance_id: row.get(1)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Assign a `.test` local domain to a project, or clear it when `domain` is empty.
+    pub fn set_local_domain(
+        &self,
+        project_id: &str,
+        domain: Option<&str>,
+    ) -> Result<bool, DatabaseError> {
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
+            [project_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Ok(false);
+        }
+        match domain.map(str::trim).filter(|value| !value.is_empty()) {
+            Some(domain) => {
+                self.conn.execute(
+                    "INSERT INTO project_domains (project_id, domain, updated_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(project_id) DO UPDATE SET
+                         domain = excluded.domain,
+                         updated_at = excluded.updated_at",
+                    params![project_id, domain, now_rfc3339()],
+                )?;
+            }
+            None => {
+                self.conn.execute(
+                    "DELETE FROM project_domains WHERE project_id = ?1",
+                    [project_id],
+                )?;
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn local_domain(&self, project_id: &str) -> Result<Option<String>, DatabaseError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT domain FROM project_domains WHERE project_id = ?1",
+                [project_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// All configured project domains ordered by domain name.
+    pub fn list_local_domains(&self) -> Result<Vec<(String, String)>, DatabaseError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT project_id, domain FROM project_domains ORDER BY domain")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn find_project_using_domain(&self, domain: &str) -> Result<Option<String>, DatabaseError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT project_id FROM project_domains WHERE domain = ?1",
+                [domain],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 }

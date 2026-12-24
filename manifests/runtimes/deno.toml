@@ -1,0 +1,5 @@
+id = "deno"
+name = "Deno"
+description = "Deno runtime detected from PATH, ~/.deno/bin, or common installation directories."
+managed_install_note = "Deno is currently supported via local detection (official installer, Homebrew, or PATH)."
+versions = []

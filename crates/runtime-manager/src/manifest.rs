@@ -7,6 +7,11 @@ const NODEJS_MANIFEST: &str = include_str!("../../../manifests/runtimes/nodejs.t
 const PHP_MANIFEST: &str = include_str!("../../../manifests/runtimes/php.toml");
 const PYTHON_MANIFEST: &str = include_str!("../../../manifests/runtimes/python.toml");
 const GO_MANIFEST: &str = include_str!("../../../manifests/runtimes/go.toml");
+const JAVA_MANIFEST: &str = include_str!("../../../manifests/runtimes/java.toml");
+const RUST_MANIFEST: &str = include_str!("../../../manifests/runtimes/rust.toml");
+const RUBY_MANIFEST: &str = include_str!("../../../manifests/runtimes/ruby.toml");
+const BUN_MANIFEST: &str = include_str!("../../../manifests/runtimes/bun.toml");
+const DENO_MANIFEST: &str = include_str!("../../../manifests/runtimes/deno.toml");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RuntimeManifest {
@@ -85,8 +90,40 @@ pub fn manifest_for(runtime_type: RuntimeType) -> Option<RuntimeManifest> {
         RuntimeType::Php => PHP_MANIFEST,
         RuntimeType::Python => PYTHON_MANIFEST,
         RuntimeType::Go => GO_MANIFEST,
+        RuntimeType::Java => JAVA_MANIFEST,
+        RuntimeType::Rust => RUST_MANIFEST,
+        RuntimeType::Ruby => RUBY_MANIFEST,
+        RuntimeType::Bun => BUN_MANIFEST,
+        RuntimeType::Deno => DENO_MANIFEST,
     };
     toml::from_str(raw).ok()
+}
+
+/// True when `candidate` is a strictly newer semantic version than `current`.
+/// Numeric dot-separated components are compared; pre-release suffixes are ignored.
+pub fn is_newer_version(candidate: &str, current: &str) -> bool {
+    fn parts(version: &str) -> Vec<u64> {
+        version
+            .trim()
+            .trim_start_matches('v')
+            .split('-')
+            .next()
+            .unwrap_or("")
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    }
+    let candidate = parts(candidate);
+    let current = parts(current);
+    let len = candidate.len().max(current.len());
+    for index in 0..len {
+        let left = candidate.get(index).copied().unwrap_or(0);
+        let right = current.get(index).copied().unwrap_or(0);
+        if left != right {
+            return left > right;
+        }
+    }
+    false
 }
 
 /// Look up the SHA-256 of `file_name` in a `SHASUMS256.txt`-style document.
@@ -157,6 +194,46 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("Windows"));
+    }
+
+    #[test]
+    fn java_manifest_documents_detection_only() {
+        let manifest = manifest_for(RuntimeType::Java).expect("java manifest");
+        assert!(manifest.versions.is_empty());
+        assert!(manifest
+            .managed_install_note
+            .as_deref()
+            .unwrap_or("")
+            .contains("local detection"));
+    }
+
+    #[test]
+    fn p2_runtime_manifests_document_detection_only() {
+        for runtime_type in [
+            RuntimeType::Rust,
+            RuntimeType::Ruby,
+            RuntimeType::Bun,
+            RuntimeType::Deno,
+        ] {
+            let manifest =
+                manifest_for(runtime_type).unwrap_or_else(|| panic!("{runtime_type:?} manifest"));
+            assert_eq!(manifest.id, runtime_type.as_str());
+            assert!(manifest.versions.is_empty());
+            assert!(manifest
+                .managed_install_note
+                .as_deref()
+                .unwrap_or("")
+                .contains("local detection"));
+        }
+    }
+
+    #[test]
+    fn compares_semantic_versions() {
+        assert!(is_newer_version("24.24.0", "22.24.0"));
+        assert!(is_newer_version("v8.4.29", "8.3.38"));
+        assert!(!is_newer_version("22.24.0", "22.24.0"));
+        assert!(!is_newer_version("22.24.0", "24.24.0"));
+        assert!(is_newer_version("1.10.0", "1.9.9"));
     }
 
     #[test]

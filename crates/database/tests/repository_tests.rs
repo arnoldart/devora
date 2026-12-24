@@ -71,7 +71,7 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
     }
 
     // Re-open: migrations must not run again or fail.
@@ -82,7 +82,7 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(applied, 3);
+    assert_eq!(applied, 4);
 
     for table in [
         "schema_migrations",
@@ -90,6 +90,8 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
         "service_instances",
         "process_records",
         "runtime_installations",
+        "project_domains",
+        "service_autostart",
     ] {
         let exists: i64 = db
             .conn()

@@ -1,0 +1,5 @@
+id = "bun"
+name = "Bun"
+description = "Bun JavaScript runtime detected from PATH, ~/.bun/bin, or common installation directories."
+managed_install_note = "Bun is currently supported via local detection (official installer, Homebrew, or PATH)."
+versions = []

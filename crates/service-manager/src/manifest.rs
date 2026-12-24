@@ -10,6 +10,7 @@ const MYSQL_MANIFEST: &str = include_str!("../../../manifests/services/mysql.tom
 const MARIADB_MANIFEST: &str = include_str!("../../../manifests/services/mariadb.toml");
 const REDIS_MANIFEST: &str = include_str!("../../../manifests/services/redis.toml");
 const APACHE_MANIFEST: &str = include_str!("../../../manifests/services/apache.toml");
+const MEMCACHED_MANIFEST: &str = include_str!("../../../manifests/services/memcached.toml");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServiceManifest {
@@ -102,6 +103,7 @@ pub fn manifest_for(service_type: ServiceType) -> Option<ServiceManifest> {
         ServiceType::Mariadb => MARIADB_MANIFEST,
         ServiceType::Redis => REDIS_MANIFEST,
         ServiceType::Apache => APACHE_MANIFEST,
+        ServiceType::Memcached => MEMCACHED_MANIFEST,
     };
     toml::from_str(raw).ok()
 }
@@ -172,6 +174,17 @@ mod tests {
                 .unwrap_or("")
                 .contains("Managed"));
         }
+    }
+
+    #[test]
+    fn memcached_manifest_documents_detection_only() {
+        let manifest = manifest_for(ServiceType::Memcached).expect("memcached manifest");
+        assert!(manifest.versions.is_empty());
+        assert!(manifest
+            .managed_install_note
+            .as_deref()
+            .unwrap_or("")
+            .contains("local detection"));
     }
 
     #[test]

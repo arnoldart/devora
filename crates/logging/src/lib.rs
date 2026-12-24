@@ -38,7 +38,10 @@ pub fn init(logs_dir: &Path, level: &str) -> Result<LoggingGuard, LoggingError> 
     })?;
 
     let file_appender = tracing_appender::rolling::never(logs_dir, "devora.log");
-    let (non_blocking, worker_guard) = tracing_appender::non_blocking(file_appender);
+    let (non_blocking, worker_guard) =
+        tracing_appender::non_blocking::NonBlockingBuilder::default()
+            .buffered_lines_limit(1024)
+            .finish(file_appender);
 
     let filter = EnvFilter::try_from_env("DEVORA_LOG")
         .or_else(|_| EnvFilter::try_new(level))

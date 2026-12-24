@@ -1,0 +1,5 @@
+id = "java"
+name = "Java"
+description = "Java runtime (JDK/JRE) detected from PATH or common installation directories."
+managed_install_note = "Java is currently supported via local detection (JDK installation, package manager, or PATH)."
+versions = []

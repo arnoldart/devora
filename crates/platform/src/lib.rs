@@ -1,6 +1,7 @@
 //! OS abstraction layer: platform detection, application directories, and
 //! helpers that differ between Windows, macOS, and Linux.
 
+pub mod autostart;
 pub mod paths;
 pub mod process;
 
@@ -51,6 +52,27 @@ pub enum PlatformError {
     },
     #[error("failed to copy text to the clipboard: {0}")]
     Clipboard(std::io::Error),
+    #[error("autostart configuration failed: {0}")]
+    Autostart(String),
+}
+
+/// Return the OS hosts file location. Devora only modifies its own marked
+/// block inside this file and never touches other entries.
+pub fn hosts_file_path() -> std::path::PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let root = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        root.join("System32")
+            .join("drivers")
+            .join("etc")
+            .join("hosts")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::path::PathBuf::from("/etc/hosts")
+    }
 }
 
 /// Detect the running OS, architecture, and OS version.

@@ -27,12 +27,14 @@ export component ProjectsView {
     callback link-service(string, string);
     callback unlink-service(string, string);
     callback copy-text(string, string);
+    callback set-local-domain(string, string);
 
     private property <bool> show-add-form: false;
     private property <string> new-name: "";
     private property <string> new-path: "";
     private property <string> expanded-id: "";
     private property <string> rename-input: "";
+    private property <string> domain-input: "";
     private property <string> command-input: "";
 
     VerticalLayout {
@@ -157,7 +159,7 @@ export component ProjectsView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Register a local folder to pin PHP or Node.js versions, link services, open your editor or terminal, and run isolated project commands without modifying your global PATH.";
+                    text: "Register a local folder to pin runtime versions, link services, open your editor or terminal, and run isolated project commands without modifying your global PATH.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
@@ -260,6 +262,12 @@ export component ProjectsView {
                                             color: Theme.accent;
                                             font-family: "monospace";
                                         }
+                                        if project.local-domain != "" : Text {
+                                            text: project.local-domain;
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                            font-family: "monospace";
+                                        }
                                     }
 
                                     Text {
@@ -295,6 +303,7 @@ export component ProjectsView {
                                                 } else {
                                                     root.expanded-id = project.id;
                                                     root.rename-input = project.name;
+                                                    root.domain-input = project.local-domain;
                                                 }
                                             }
                                         }
@@ -375,6 +384,48 @@ export component ProjectsView {
                                         }
                                     }
 
+                                    // Local domain (.test)
+                                    VerticalLayout {
+                                        spacing: 4px;
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            cross-axis-alignment: center;
+
+                                            Text {
+                                                text: "Local domain";
+                                                width: 100px;
+                                                font-size: Theme.font-xs;
+                                                font-weight: 600;
+                                                color: Theme.text;
+                                            }
+                                            LineEdit {
+                                                text <=> root.domain-input;
+                                                placeholder-text: "myapp.test (leave empty to clear)";
+                                                accessible-label: "Project local domain";
+                                                horizontal-stretch: 1;
+                                            }
+                                            Button {
+                                                text: "Save Domain";
+                                                clicked => { root.set-local-domain(project.id, root.domain-input); }
+                                            }
+                                            Button {
+                                                text: "Clear Domain";
+                                                enabled: project.local-domain != "";
+                                                clicked => {
+                                                    root.domain-input = "";
+                                                    root.set-local-domain(project.id, "");
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            text: "Only .test domains are accepted. Preview and apply the hosts file and generate HTTPS certificates from Settings → Local Domain & HTTPS.";
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+
                                     // Runtime pinning
                                     VerticalLayout {
                                         spacing: 6px;
@@ -386,7 +437,7 @@ export component ProjectsView {
                                             color: Theme.text;
                                         }
                                         if root.runtimes.length == 0 : Text {
-                                            text: "No runtimes registered yet. Register PHP or Node.js from the Runtimes page.";
+                                            text: "No runtimes registered yet. Register a runtime from the Runtimes page.";
                                             font-size: Theme.font-xs;
                                             color: Theme.text-muted;
                                         }

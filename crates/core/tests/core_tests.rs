@@ -1,5 +1,5 @@
 use devora_config::AppConfig;
-use devora_core::{AppCommand, AppCore, AppEvent};
+use devora_core::{AppCommand, AppCore, AppEvent, CLOSE_TO_TRAY_SETTING_KEY};
 use devora_domain::{
     Arch, InstallSource, OsKind, PlatformInfo, PortProtocol, RuntimeInstallation, RuntimeType,
     ServiceInstance, ServicePort, ServiceStatus, ServiceType, ValidationStatus,
@@ -132,6 +132,22 @@ fn update_setting_persists_and_emits_state() {
         core.database().settings().get("ui.theme").unwrap(),
         Some("dark".to_string())
     );
+}
+
+#[test]
+fn close_to_tray_defaults_true_and_persists_false() {
+    let (_temp, mut core) = test_core();
+    assert!(core.snapshot().unwrap().close_to_tray);
+
+    let events = run_command(
+        &mut core,
+        AppCommand::UpdateSetting {
+            key: CLOSE_TO_TRAY_SETTING_KEY.to_string(),
+            value: "false".to_string(),
+        },
+    );
+    assert!(matches!(events.as_slice(), [AppEvent::StateUpdated(_)]));
+    assert!(!core.snapshot().unwrap().close_to_tray);
 }
 
 #[test]
@@ -945,4 +961,405 @@ fn runtime_reconciliation_marks_missing_binary_invalid_on_startup() {
         ValidationStatus::Invalid
     );
     assert!(state.runtimes[0].is_default);
+}
+
+#[test]
+fn export_and_import_config_commands_roundtrip_settings() {
+    let (temp, mut core) = test_core();
+    let export_path = temp.path().join("backup").join("devora-config.json");
+
+    let events = run_command(
+        &mut core,
+        AppCommand::UpdateSetting {
+            key: "external_editor".to_string(),
+            value: "zed".to_string(),
+        },
+    );
+    assert!(matches!(events.as_slice(), [AppEvent::StateUpdated(_)]));
+
+    let events = run_command(
+        &mut core,
+        AppCommand::ExportConfig {
+            path: export_path.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events)
+        .unwrap_or("")
+        .contains("Exported configuration"));
+    assert!(export_path.is_file());
+
+    let events = run_command(&mut core, AppCommand::ResetSettings { confirmed: true });
+    assert!(notice(&events).is_some());
+    assert_eq!(core.snapshot().unwrap().external_editor, "code");
+
+    let events = run_command(
+        &mut core,
+        AppCommand::ImportConfig {
+            path: export_path.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events)
+        .unwrap_or("")
+        .contains("Imported 1 settings"));
+    assert_eq!(core.snapshot().unwrap().external_editor, "zed");
+}
+
+#[test]
+fn reset_settings_requires_confirmation_and_keeps_registry() {
+    let (_temp, mut core) = test_core();
+    let first_run = core
+        .database()
+        .settings()
+        .get("app.first_run_at")
+        .unwrap()
+        .unwrap();
+    run_command(
+        &mut core,
+        AppCommand::UpdateSetting {
+            key: "external_editor".to_string(),
+            value: "nvim".to_string(),
+        },
+    );
+    core.database()
+        .services()
+        .upsert(&sample_service("svc-keep", vec![]))
+        .unwrap();
+
+    let events = run_command(&mut core, AppCommand::ResetSettings { confirmed: false });
+    assert!(error(&events).unwrap_or("").contains("confirmation"));
+    assert_eq!(core.snapshot().unwrap().external_editor, "nvim");
+
+    let events = run_command(&mut core, AppCommand::ResetSettings { confirmed: true });
+    assert!(notice(&events).is_some());
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.external_editor, "code");
+    assert_eq!(state.services.len(), 1);
+    assert_eq!(
+        core.database()
+            .settings()
+            .get("app.first_run_at")
+            .unwrap()
+            .as_deref(),
+        Some(first_run.as_str())
+    );
+}
+
+#[test]
+fn snapshot_keeps_project_relationships_separate_and_ordered() {
+    let (temp, core) = test_core();
+    let db = core.database();
+    let projects = db.projects();
+    let timestamp = "2026-12-21T00:00:00.000Z";
+    for id in ["alpha", "beta", "empty"] {
+        projects
+            .upsert(&devora_domain::Project {
+                id: id.into(),
+                name: id.into(),
+                path: temp.path().join(id).to_string_lossy().into_owned(),
+                last_opened_at: None,
+                created_at: timestamp.into(),
+                updated_at: timestamp.into(),
+            })
+            .unwrap();
+    }
+
+    for (id, runtime_type, version) in [
+        ("node", RuntimeType::Nodejs, "22.24.0"),
+        ("php", RuntimeType::Php, "8.3.0"),
+    ] {
+        db.runtimes()
+            .upsert(&RuntimeInstallation {
+                id: id.into(),
+                runtime_type,
+                version: version.into(),
+                source: InstallSource::External,
+                executable_path: temp.path().join(id).to_string_lossy().into_owned(),
+                install_dir: None,
+                os: "macos".into(),
+                arch: "aarch64".into(),
+                is_default: false,
+                validation_status: ValidationStatus::Unknown,
+                last_validated_at: None,
+                created_at: timestamp.into(),
+                updated_at: timestamp.into(),
+            })
+            .unwrap();
+    }
+    for id in ["svc-a", "svc-z"] {
+        db.services().upsert(&sample_service(id, vec![])).unwrap();
+    }
+    projects
+        .pin_runtime("alpha", RuntimeType::Php, "php")
+        .unwrap();
+    projects
+        .pin_runtime("alpha", RuntimeType::Nodejs, "node")
+        .unwrap();
+    projects
+        .pin_runtime("beta", RuntimeType::Php, "php")
+        .unwrap();
+    projects.link_service("alpha", "svc-z").unwrap();
+    projects.link_service("alpha", "svc-a").unwrap();
+    projects.link_service("beta", "svc-z").unwrap();
+    projects
+        .set_local_domain("alpha", Some("zeta.test"))
+        .unwrap();
+    projects
+        .set_local_domain("beta", Some("alpha.test"))
+        .unwrap();
+
+    let state = core.snapshot().unwrap();
+    let project = |id| {
+        state
+            .projects
+            .iter()
+            .find(|project| project.id == id)
+            .unwrap()
+    };
+    let pins = |id| {
+        project(id)
+            .pinned_runtimes
+            .iter()
+            .map(|pin| pin.runtime_installation_id.as_str())
+            .collect::<Vec<_>>()
+    };
+    let links = |id| {
+        project(id)
+            .linked_services
+            .iter()
+            .map(|link| link.service_instance_id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(pins("alpha"), ["node", "php"]);
+    assert_eq!(pins("beta"), ["php"]);
+    assert!(pins("empty").is_empty());
+    assert_eq!(links("alpha"), ["svc-a", "svc-z"]);
+    assert_eq!(links("beta"), ["svc-z"]);
+    assert!(links("empty").is_empty());
+    assert_eq!(project("alpha").local_domain, "zeta.test");
+    assert_eq!(project("beta").local_domain, "alpha.test");
+    assert!(project("empty").local_domain.is_empty());
+    assert!(state
+        .hosts_preview
+        .contains("127.0.0.1 alpha.test\n127.0.0.1 zeta.test"));
+    let runtime_update = |id| {
+        state
+            .runtimes
+            .iter()
+            .find(|runtime| runtime.id == id)
+            .unwrap()
+            .available_update
+            .as_str()
+    };
+    assert_eq!(runtime_update("node"), "24.24.0");
+    assert_eq!(runtime_update("php"), "");
+}
+
+#[test]
+fn project_local_domain_validates_and_updates_hosts_preview() {
+    let (temp, mut core) = test_core();
+    let project_dir = temp.path().join("my-app");
+    std::fs::create_dir_all(&project_dir).unwrap();
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterProject {
+            name: Some("My App".to_string()),
+            path: project_dir.to_string_lossy().to_string(),
+        },
+    );
+    let project_id = match last_state(&events) {
+        Some(state) => state.projects[0].id.clone(),
+        None => panic!("expected state after register: {events:?}"),
+    };
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetProjectLocalDomain {
+            id: project_id.clone(),
+            domain: "MyApp.test".to_string(),
+        },
+    );
+    assert!(notice(&events).unwrap_or("").contains("myapp.test"));
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.projects[0].local_domain, "myapp.test");
+    assert!(state.hosts_preview.contains("127.0.0.1 myapp.test"));
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetProjectLocalDomain {
+            id: project_id.clone(),
+            domain: "example.com".to_string(),
+        },
+    );
+    assert!(error(&events).is_some());
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetProjectLocalDomain {
+            id: project_id,
+            domain: String::new(),
+        },
+    );
+    assert!(notice(&events).unwrap_or("").contains("Cleared"));
+    assert_eq!(core.snapshot().unwrap().projects[0].local_domain, "");
+}
+
+#[test]
+fn service_auto_start_is_opt_in_and_persists() {
+    let (_temp, mut core) = test_core();
+    core.database()
+        .services()
+        .upsert(&sample_service("svc-auto", vec![]))
+        .unwrap();
+    let state = core.snapshot().unwrap();
+    assert!(!state.services[0].auto_start);
+
+    let events = run_command(
+        &mut core,
+        AppCommand::SetServiceAutoStart {
+            id: "svc-auto".to_string(),
+            enabled: true,
+        },
+    );
+    assert!(notice(&events).is_some());
+    assert!(core.snapshot().unwrap().services[0].auto_start);
+
+    run_command(
+        &mut core,
+        AppCommand::SetServiceAutoStart {
+            id: "svc-auto".to_string(),
+            enabled: false,
+        },
+    );
+    assert!(!core.snapshot().unwrap().services[0].auto_start);
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_reports_available_runtime_update_from_manifest() {
+    let (temp, mut core) = test_core();
+    let node = write_fake_node(&temp.path().join("node"), "22.0.0");
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Nodejs,
+            executable_path: node.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events).is_some(), "register failed: {events:?}");
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.runtimes.len(), 1);
+    assert_eq!(state.runtimes[0].available_update, "24.24.0");
+}
+
+#[cfg(unix)]
+#[test]
+fn registers_java_runtime_and_reports_detection_only_manifest() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (temp, mut core) = test_core();
+    let bin = temp.path().join("jdk").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let java = bin.join("java");
+    std::fs::write(
+        &java,
+        "#!/bin/sh\nif [ \"$1\" = \"-version\" ]; then echo 'openjdk version \"21.0.2\" 2024-01-16' >&2; fi\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let events = run_command(
+        &mut core,
+        AppCommand::RegisterDetectedRuntime {
+            runtime_type: RuntimeType::Java,
+            executable_path: java.to_string_lossy().to_string(),
+        },
+    );
+    assert!(notice(&events).is_some(), "register failed: {events:?}");
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.runtimes.len(), 1);
+    assert_eq!(state.runtimes[0].runtime_type, RuntimeType::Java);
+    assert_eq!(state.runtimes[0].version, "21.0.2");
+    assert_eq!(state.runtimes[0].available_update, "");
+    assert!(state
+        .runtime_managed_options
+        .iter()
+        .any(|option| option.runtime_type == RuntimeType::Java && !option.available));
+}
+
+#[cfg(unix)]
+#[test]
+fn registers_p2_runtimes_from_local_detection() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (temp, mut core) = test_core();
+    let cases = [
+        (
+            "rustc",
+            RuntimeType::Rust,
+            "rustc 1.85.0 (4d91de4e4 2025-02-17)\n",
+            "1.85.0",
+        ),
+        (
+            "ruby",
+            RuntimeType::Ruby,
+            "ruby 3.3.0 (2023-12-25 revision 5124f9ac75)\n",
+            "3.3.0",
+        ),
+        ("bun", RuntimeType::Bun, "1.2.0\n", "1.2.0"),
+        (
+            "deno",
+            RuntimeType::Deno,
+            "deno 2.1.0 (stable, release)\n",
+            "2.1.0",
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (name, runtime_type, output, expected_version) in cases {
+        let dir = temp.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join(name);
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '%s' '{output}'; fi\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let events = run_command(
+            &mut core,
+            AppCommand::RegisterDetectedRuntime {
+                runtime_type,
+                executable_path: script.to_string_lossy().to_string(),
+            },
+        );
+        assert!(
+            notice(&events).is_some(),
+            "register {name} failed: {events:?}"
+        );
+        expected.push((runtime_type, expected_version));
+    }
+    let state = core.snapshot().unwrap();
+    assert_eq!(state.runtimes.len(), 4);
+    for (runtime_type, expected_version) in expected {
+        assert!(state
+            .runtimes
+            .iter()
+            .any(|runtime| runtime.runtime_type == runtime_type
+                && runtime.version == expected_version));
+        assert!(state
+            .runtime_managed_options
+            .iter()
+            .any(|option| option.runtime_type == runtime_type && !option.available));
+    }
+}
+
+#[test]
+fn generate_local_certificates_command_creates_ca_and_server_cert() {
+    let (_temp, mut core) = test_core();
+    let events = run_command(&mut core, AppCommand::GenerateLocalCertificates);
+    assert!(notice(&events).unwrap_or("").contains("certificates ready"));
+    let state = core.snapshot().unwrap();
+    assert!(state.ca_ready);
+    assert!(std::path::Path::new(&state.ca_cert_path).is_file());
+    assert!(std::path::Path::new(&state.server_cert_path).is_file());
+    assert!(state.trust_command.contains("devora-ca.crt"));
 }

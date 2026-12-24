@@ -36,6 +36,7 @@ pub enum ServiceType {
     Mariadb,
     Redis,
     Apache,
+    Memcached,
 }
 
 impl ServiceType {
@@ -48,6 +49,7 @@ impl ServiceType {
             Self::Mariadb => "mariadb",
             Self::Redis => "redis",
             Self::Apache => "apache",
+            Self::Memcached => "memcached",
         }
     }
 
@@ -60,6 +62,7 @@ impl ServiceType {
             "mariadb" => Some(Self::Mariadb),
             "redis" => Some(Self::Redis),
             "apache" => Some(Self::Apache),
+            "memcached" => Some(Self::Memcached),
             _ => None,
         }
     }
@@ -307,6 +310,7 @@ mod tests {
             ServiceType::Mariadb,
             ServiceType::Redis,
             ServiceType::Apache,
+            ServiceType::Memcached,
         ] {
             assert_eq!(
                 ServiceType::parse(service_type.as_str()),

@@ -9,6 +9,11 @@ pub enum RuntimeType {
     Nodejs,
     Python,
     Go,
+    Java,
+    Rust,
+    Ruby,
+    Bun,
+    Deno,
 }
 
 impl RuntimeType {
@@ -18,6 +23,11 @@ impl RuntimeType {
             Self::Nodejs => "nodejs",
             Self::Python => "python",
             Self::Go => "go",
+            Self::Java => "java",
+            Self::Rust => "rust",
+            Self::Ruby => "ruby",
+            Self::Bun => "bun",
+            Self::Deno => "deno",
         }
     }
 
@@ -27,6 +37,11 @@ impl RuntimeType {
             "nodejs" => Some(Self::Nodejs),
             "python" => Some(Self::Python),
             "go" => Some(Self::Go),
+            "java" => Some(Self::Java),
+            "rust" => Some(Self::Rust),
+            "ruby" => Some(Self::Ruby),
+            "bun" => Some(Self::Bun),
+            "deno" => Some(Self::Deno),
             _ => None,
         }
     }
@@ -37,6 +52,11 @@ impl RuntimeType {
             Self::Nodejs => "Node.js",
             Self::Python => "Python",
             Self::Go => "Go",
+            Self::Java => "Java",
+            Self::Rust => "Rust",
+            Self::Ruby => "Ruby",
+            Self::Bun => "Bun",
+            Self::Deno => "Deno",
         }
     }
 }
@@ -103,14 +123,21 @@ mod tests {
             RuntimeType::Nodejs,
             RuntimeType::Python,
             RuntimeType::Go,
+            RuntimeType::Java,
+            RuntimeType::Rust,
+            RuntimeType::Ruby,
+            RuntimeType::Bun,
+            RuntimeType::Deno,
         ] {
             assert_eq!(
                 RuntimeType::parse(runtime_type.as_str()),
                 Some(runtime_type)
             );
         }
-        assert_eq!(RuntimeType::parse("ruby"), None);
+        assert_eq!(RuntimeType::parse("zig"), None);
         assert_eq!(RuntimeType::Nodejs.display_name(), "Node.js");
+        assert_eq!(RuntimeType::Java.display_name(), "Java");
+        assert_eq!(RuntimeType::Rust.display_name(), "Rust");
     }
 
     #[test]

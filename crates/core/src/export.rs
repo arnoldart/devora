@@ -23,9 +23,16 @@ pub struct ExportedProject {
 }
 
 /// Export current `app_settings` and project metadata as pretty JSON.
+/// Internal first-run/platform metadata is excluded from the portable export.
 pub fn export_config_json(db: &Database) -> Result<String, CoreError> {
     let mut settings = BTreeMap::new();
     for entry in db.settings().list_all()? {
+        if matches!(
+            entry.key.as_str(),
+            "app.first_run_at" | "app.version" | "platform.os" | "platform.arch"
+        ) {
+            continue;
+        }
         settings.insert(entry.key, entry.value);
     }
     let projects = db
@@ -65,15 +72,12 @@ pub fn import_settings_json(db: &Database, raw_json: &str) -> Result<usize, Core
 /// Build a read-only `/etc/hosts` preview block for local `.test` domains.
 /// Devora never edits the OS hosts file without explicit user consent.
 pub fn format_hosts_preview(domains: &[&str]) -> String {
-    let mut lines = vec!["# BEGIN Devora local domains (preview only)".to_string()];
-    for domain in domains {
-        let trimmed = domain.trim();
-        if !trimmed.is_empty() {
-            lines.push(format!("127.0.0.1 {trimmed}"));
-        }
-    }
-    lines.push("# END Devora local domains".to_string());
-    lines.join("\n")
+    let domains: Vec<String> = domains
+        .iter()
+        .map(|domain| domain.trim().to_string())
+        .filter(|domain| !domain.is_empty())
+        .collect();
+    crate::local_domain::hosts_block(&domains)
 }
 
 #[cfg(test)]
