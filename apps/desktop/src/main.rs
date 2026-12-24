@@ -31,7 +31,7 @@ struct UiHandles {
     window_weak: Arc<Mutex<Option<slint::Weak<MainWindow>>>>,
     command_tx: mpsc::UnboundedSender<AppCommand>,
     close_to_tray: Arc<AtomicBool>,
-    latest_state: Arc<Mutex<Option<AppState>>>,
+    latest_state: Arc<Mutex<Arc<AppState>>>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         initial_state.service_running, initial_state.service_total
     );
     let close_to_tray = Arc::new(AtomicBool::new(initial_state.close_to_tray));
-    let latest_state = Arc::new(Mutex::new(Some(initial_state.clone())));
+    let latest_state = Arc::new(Mutex::new(Arc::new(initial_state)));
     let (command_tx, mut command_rx) = mpsc::unbounded_channel::<AppCommand>();
 
     let handles = UiHandles {
@@ -83,7 +83,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "UI shown"
     );
     drop(ui);
-    drop(initial_state);
 
     let tray = DevoraTray::new()?;
     tray.set_status_text(initial_status.into());
@@ -172,10 +171,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn create_window(handles: &UiHandles) -> Result<MainWindow, slint::PlatformError> {
     let ui = MainWindow::new()?;
     ui.set_slint_version(SLINT_VERSION.into());
-    if let Ok(guard) = handles.latest_state.lock() {
-        if let Some(state) = guard.as_ref() {
-            apply_state(&ui, state);
-        }
+    let state = handles
+        .latest_state
+        .lock()
+        .ok()
+        .map(|state| Arc::clone(&state));
+    if let Some(state) = state {
+        apply_state(&ui, &state);
     }
     register_callbacks(&ui, &handles.command_tx, &handles.close_to_tray);
 
@@ -592,10 +594,12 @@ where
 {
     let window_weak = window_weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
-        if let Ok(guard) = window_weak.lock() {
-            if let Some(ui) = guard.as_ref().and_then(|weak| weak.upgrade()) {
-                f(&ui);
-            }
+        let ui = window_weak
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().and_then(|weak| weak.upgrade()));
+        if let Some(ui) = ui {
+            f(&ui);
         }
     });
 }
@@ -603,14 +607,15 @@ where
 fn forward_event(
     window_weak: &Arc<Mutex<Option<slint::Weak<MainWindow>>>>,
     tray_weak: &slint::Weak<DevoraTray>,
-    latest_state: &Arc<Mutex<Option<AppState>>>,
+    latest_state: &Arc<Mutex<Arc<AppState>>>,
     close_to_tray: &Arc<AtomicBool>,
     event: AppEvent,
 ) {
     match event {
         AppEvent::StateUpdated(state) => {
+            let state: Arc<AppState> = Arc::from(state);
             if let Ok(mut guard) = latest_state.lock() {
-                *guard = Some((*state).clone());
+                *guard = Arc::clone(&state);
             }
             close_to_tray.store(state.close_to_tray, Ordering::Relaxed);
             let status_text = format!(

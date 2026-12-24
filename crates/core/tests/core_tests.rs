@@ -1045,6 +1045,116 @@ fn reset_settings_requires_confirmation_and_keeps_registry() {
 }
 
 #[test]
+fn snapshot_keeps_project_relationships_separate_and_ordered() {
+    let (temp, core) = test_core();
+    let db = core.database();
+    let projects = db.projects();
+    let timestamp = "2026-12-21T00:00:00.000Z";
+    for id in ["alpha", "beta", "empty"] {
+        projects
+            .upsert(&devora_domain::Project {
+                id: id.into(),
+                name: id.into(),
+                path: temp.path().join(id).to_string_lossy().into_owned(),
+                last_opened_at: None,
+                created_at: timestamp.into(),
+                updated_at: timestamp.into(),
+            })
+            .unwrap();
+    }
+
+    for (id, runtime_type, version) in [
+        ("node", RuntimeType::Nodejs, "22.24.0"),
+        ("php", RuntimeType::Php, "8.3.0"),
+    ] {
+        db.runtimes()
+            .upsert(&RuntimeInstallation {
+                id: id.into(),
+                runtime_type,
+                version: version.into(),
+                source: InstallSource::External,
+                executable_path: temp.path().join(id).to_string_lossy().into_owned(),
+                install_dir: None,
+                os: "macos".into(),
+                arch: "aarch64".into(),
+                is_default: false,
+                validation_status: ValidationStatus::Unknown,
+                last_validated_at: None,
+                created_at: timestamp.into(),
+                updated_at: timestamp.into(),
+            })
+            .unwrap();
+    }
+    for id in ["svc-a", "svc-z"] {
+        db.services().upsert(&sample_service(id, vec![])).unwrap();
+    }
+    projects
+        .pin_runtime("alpha", RuntimeType::Php, "php")
+        .unwrap();
+    projects
+        .pin_runtime("alpha", RuntimeType::Nodejs, "node")
+        .unwrap();
+    projects
+        .pin_runtime("beta", RuntimeType::Php, "php")
+        .unwrap();
+    projects.link_service("alpha", "svc-z").unwrap();
+    projects.link_service("alpha", "svc-a").unwrap();
+    projects.link_service("beta", "svc-z").unwrap();
+    projects
+        .set_local_domain("alpha", Some("zeta.test"))
+        .unwrap();
+    projects
+        .set_local_domain("beta", Some("alpha.test"))
+        .unwrap();
+
+    let state = core.snapshot().unwrap();
+    let project = |id| {
+        state
+            .projects
+            .iter()
+            .find(|project| project.id == id)
+            .unwrap()
+    };
+    let pins = |id| {
+        project(id)
+            .pinned_runtimes
+            .iter()
+            .map(|pin| pin.runtime_installation_id.as_str())
+            .collect::<Vec<_>>()
+    };
+    let links = |id| {
+        project(id)
+            .linked_services
+            .iter()
+            .map(|link| link.service_instance_id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(pins("alpha"), ["node", "php"]);
+    assert_eq!(pins("beta"), ["php"]);
+    assert!(pins("empty").is_empty());
+    assert_eq!(links("alpha"), ["svc-a", "svc-z"]);
+    assert_eq!(links("beta"), ["svc-z"]);
+    assert!(links("empty").is_empty());
+    assert_eq!(project("alpha").local_domain, "zeta.test");
+    assert_eq!(project("beta").local_domain, "alpha.test");
+    assert!(project("empty").local_domain.is_empty());
+    assert!(state
+        .hosts_preview
+        .contains("127.0.0.1 alpha.test\n127.0.0.1 zeta.test"));
+    let runtime_update = |id| {
+        state
+            .runtimes
+            .iter()
+            .find(|runtime| runtime.id == id)
+            .unwrap()
+            .available_update
+            .as_str()
+    };
+    assert_eq!(runtime_update("node"), "24.24.0");
+    assert_eq!(runtime_update("php"), "");
+}
+
+#[test]
 fn project_local_domain_validates_and_updates_hosts_preview() {
     let (temp, mut core) = test_core();
     let project_dir = temp.path().join("my-app");

@@ -3,7 +3,7 @@ use devora_domain::{
     ProjectServiceLink, RuntimeInstallation, RuntimeType, ServiceInstance, ServicePort,
     ServiceStatus, ServiceType, ValidationStatus,
 };
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Params, Row};
 
 use crate::error::DatabaseError;
 use crate::migrations::now_rfc3339;
@@ -772,13 +772,31 @@ impl<'a> ProjectRepository<'a> {
         &self,
         project_id: &str,
     ) -> Result<Vec<ProjectRuntimePin>, DatabaseError> {
-        let mut stmt = self.conn.prepare(
+        self.query_runtime_pins(
             "SELECT project_id, runtime_type, runtime_installation_id
              FROM project_runtimes
              WHERE project_id = ?1
              ORDER BY runtime_type",
-        )?;
-        let rows = stmt.query_map([project_id], |row| {
+            [project_id],
+        )
+    }
+
+    pub fn list_all_runtime_pins(&self) -> Result<Vec<ProjectRuntimePin>, DatabaseError> {
+        self.query_runtime_pins(
+            "SELECT project_id, runtime_type, runtime_installation_id
+             FROM project_runtimes
+             ORDER BY project_id, runtime_type",
+            [],
+        )
+    }
+
+    fn query_runtime_pins(
+        &self,
+        sql: &str,
+        params: impl Params,
+    ) -> Result<Vec<ProjectRuntimePin>, DatabaseError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -843,13 +861,31 @@ impl<'a> ProjectRepository<'a> {
         &self,
         project_id: &str,
     ) -> Result<Vec<ProjectServiceLink>, DatabaseError> {
-        let mut stmt = self.conn.prepare(
+        self.query_service_links(
             "SELECT project_id, service_instance_id
              FROM project_services
              WHERE project_id = ?1
              ORDER BY service_instance_id",
-        )?;
-        let rows = stmt.query_map([project_id], |row| {
+            [project_id],
+        )
+    }
+
+    pub fn list_all_service_links(&self) -> Result<Vec<ProjectServiceLink>, DatabaseError> {
+        self.query_service_links(
+            "SELECT project_id, service_instance_id
+             FROM project_services
+             ORDER BY project_id, service_instance_id",
+            [],
+        )
+    }
+
+    fn query_service_links(
+        &self,
+        sql: &str,
+        params: impl Params,
+    ) -> Result<Vec<ProjectServiceLink>, DatabaseError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |row| {
             Ok(ProjectServiceLink {
                 project_id: row.get(0)?,
                 service_instance_id: row.get(1)?,
