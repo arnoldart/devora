@@ -547,7 +547,7 @@ mod tests {
         let adapter = manager.adapter(ServiceType::Postgresql).unwrap();
         match adapter.stop_strategy(&instance) {
             devora_process_manager::StopStrategy::CustomCommand { program, args, .. } => {
-                assert!(program.ends_with("pg_ctl"));
+                assert!(program.ends_with(detection::executable_name("pg_ctl")));
                 assert!(args.windows(2).any(|pair| pair == ["-m", "fast"]));
                 assert!(args.iter().any(|arg| arg == "stop"));
             }
