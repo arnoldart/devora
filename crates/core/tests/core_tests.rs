@@ -102,7 +102,11 @@ fn snapshot_reports_platform_paths_and_empty_registry() {
     assert!(state
         .managed_options
         .iter()
-        .any(|option| option.service_type == ServiceType::Postgresql && !option.available));
+        .any(|option| option.service_type == ServiceType::Postgresql && option.available));
+    assert!(state
+        .managed_options
+        .iter()
+        .any(|option| option.service_type == ServiceType::Redis && !option.available));
 }
 
 #[test]
@@ -250,6 +254,7 @@ fn sample_service(id: &str, ports: Vec<ServicePort>) -> ServiceInstance {
         ports,
         status: ServiceStatus::Stopped,
         log_dir: "/tmp/devora-logs".to_string(),
+        is_active: true,
         created_at: "2026-12-21T00:00:00.000Z".to_string(),
         updated_at: "2026-12-21T00:00:00.000Z".to_string(),
     }
@@ -1362,4 +1367,70 @@ fn generate_local_certificates_command_creates_ca_and_server_cert() {
     assert!(std::path::Path::new(&state.ca_cert_path).is_file());
     assert!(std::path::Path::new(&state.server_cert_path).is_file());
     assert!(state.trust_command.contains("devora-ca.crt"));
+}
+
+#[test]
+fn unified_services_groups_versions_under_canonical_name_and_switches_active() {
+    let (_temp, mut core) = test_core();
+
+    let mut pg15 = sample_service(
+        "pg-ext-15",
+        vec![ServicePort::new("PostgreSQL", "127.0.0.1", 5432, PortProtocol::Tcp).unwrap()],
+    );
+    pg15.service_type = ServiceType::Postgresql;
+    pg15.name = "PostgreSQL 15.8".to_string();
+    pg15.source = InstallSource::External;
+    pg15.version = "15.8".to_string();
+    pg15.is_active = true;
+
+    let mut pg16 = sample_service(
+        "pg-mgd-16",
+        vec![ServicePort::new("PostgreSQL", "127.0.0.1", 5432, PortProtocol::Tcp).unwrap()],
+    );
+    pg16.service_type = ServiceType::Postgresql;
+    pg16.name = "PostgreSQL 16.16.0".to_string();
+    pg16.source = InstallSource::Managed;
+    pg16.version = "16.16.0".to_string();
+    pg16.is_active = false;
+
+    core.database().services().upsert(&pg15).unwrap();
+    core.database().services().upsert(&pg16).unwrap();
+
+    let state = core.snapshot().unwrap();
+    let pg_groups: Vec<_> = state
+        .unified_services
+        .iter()
+        .filter(|g| g.type_id == "postgresql")
+        .collect();
+    assert_eq!(pg_groups.len(), 1, "outer list must show one PostgreSQL group");
+    let pg = pg_groups[0];
+    assert_eq!(pg.display_name, "PostgreSQL");
+    assert_eq!(pg.active_version, "15.8");
+    assert_eq!(pg.installed_count, 2);
+    assert_eq!(pg.versions.len(), 2);
+    assert!(
+        pg.available_versions.iter().any(|v| v.version == "17.12.0"),
+        "PostgreSQL 17.12.0 should be offered inline"
+    );
+    assert!(
+        !pg.available_versions.iter().any(|v| v.version == "16.16.0"),
+        "already-installed 16.16.0 must not appear in available_versions"
+    );
+
+    // Switch active version to 16.16.0
+    let events = run_command(
+        &mut core,
+        AppCommand::SetActiveServiceVersion {
+            id: "pg-mgd-16".to_string(),
+        },
+    );
+    assert!(notice(&events).unwrap_or("").contains("16.16.0"));
+    let updated = core.snapshot().unwrap();
+    let pg = updated
+        .unified_services
+        .iter()
+        .find(|g| g.type_id == "postgresql")
+        .unwrap();
+    assert_eq!(pg.active_version, "16.16.0");
+    assert_eq!(pg.active_id, "pg-mgd-16");
 }

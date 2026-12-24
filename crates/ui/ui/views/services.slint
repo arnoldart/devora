@@ -1,17 +1,23 @@
 import { Theme } from "../theme.slint";
-import { ServiceRow } from "../models.slint";
-import { CopyablePathRow, DangerButton, IconButton } from "../components/controls.slint";
-import { StatusBadge, StatusHelpers } from "../components/status_badge.slint";
-import { Button, CheckBox, ScrollView } from "std-widgets.slint";
+import { UnifiedServiceRow } from "../models.slint";
+import { CopyablePathRow, DangerButton, IconButton, SegmentedTab } from "../components/controls.slint";
+import { InlineStatusBadge } from "../components/status_badge.slint";
+import { Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 
 export component ServicesView {
-    in property <[ServiceRow]> services;
+    in property <[UnifiedServiceRow]> services;
+    in property <int> total-count: 0;
+    in property <int> daemon-count: 0;
+    in property <int> runtime-count: 0;
+    in-out property <string> filter-query: "";
     in property <bool> installing: false;
     in property <string> install-label: "";
     in property <float> install-progress: 0.0;
     in property <string> install-detail: "";
 
-    callback open-add-dialog();
+    callback open-add-dialog(int);
+    callback filter-changed(string);
+    callback search-changed(string);
     callback start-service(string);
     callback stop-service(string);
     callback force-stop-service(string);
@@ -19,38 +25,54 @@ export component ServicesView {
     callback reload-service(string);
     callback request-logs(string);
     callback request-edit(string, string, string, int, string, int, bool);
-    callback request-remove(string, string, string, string, string);
+    callback request-remove-service(string, string, string, string, string);
+    callback request-remove-runtime(string, string, string, string);
     callback open-web-ui(string);
+    callback set-active-service-version(string);
+    callback set-default-runtime(string);
+    callback install-version(string, string, string);
+    callback load-local-version(string, string);
     callback cancel-install();
     callback copy-text(string, string);
     callback set-auto-start(string, bool);
 
-    private property <string> expanded-id: "";
+    private property <string> expanded-key: "";
+    // "all" | "daemon" | "runtime"
+    private property <string> active-filter: "all";
 
     VerticalLayout {
         width: 100%;
         height: 100%;
-        alignment: root.services.length == 0 ? start : stretch;
+        alignment: root.total-count == 0 ? start : stretch;
         padding: Theme.page-padding;
-        spacing: Theme.spacing;
+        spacing: 16px;
 
-        // Minimal page header
+        // Page header
         HorizontalLayout {
             spacing: 12px;
             cross-axis-alignment: center;
 
-            Text {
-                text: "Services";
-                font-size: Theme.font-page;
-                font-weight: 700;
-                color: Theme.text;
+            VerticalLayout {
                 horizontal-stretch: 1;
-                vertical-alignment: center;
+                spacing: 4px;
+
+                Text {
+                    text: "Services";
+                    font-size: Theme.font-page;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "Manage databases, web servers, and language runtimes in one place. Install or load multiple versions per service.";
+                    font-size: Theme.font-sm;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
             }
-            if root.services.length > 0 : Button {
+            if root.total-count > 0 : Button {
                 text: "+ Add Service";
                 primary: true;
-                clicked => { root.open-add-dialog(); }
+                clicked => { root.open-add-dialog(0); }
             }
         }
 
@@ -103,41 +125,105 @@ export component ServicesView {
         }
 
         // Empty state
-        if root.services.length == 0 : Rectangle {
+        if root.total-count == 0 : Rectangle {
             background: Theme.surface;
             border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border;
 
             VerticalLayout {
-                padding: 24px;
-                spacing: 10px;
+                padding: 28px;
+                spacing: 12px;
 
                 Text {
-                    text: "No services registered yet";
+                    text: "No services added yet";
                     font-size: Theme.font-lg;
                     font-weight: 600;
                     color: Theme.text;
                 }
                 Text {
-                    text: "Add an existing Mailpit, PostgreSQL, Nginx, MySQL, MariaDB, Redis, Apache, or Memcached installation, or install a managed version.";
+                    text: "Add databases, web servers, or language runtimes like PostgreSQL, Nginx, Node.js, or PHP. Load what is already installed on your machine or download managed versions — each tool stays grouped under one name even with multiple versions installed.";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
                     alignment: start;
+                    spacing: 10px;
+
                     Button {
                         text: "+ Add Service";
                         primary: true;
-                        clicked => { root.open-add-dialog(); }
+                        clicked => { root.open-add-dialog(0); }
+                    }
+                    Button {
+                        text: "Scan This Machine";
+                        clicked => { root.open-add-dialog(1); }
                     }
                 }
             }
         }
 
-        // Compact tabular services card
-        if root.services.length > 0 : Rectangle {
+        // Filter & Search Toolbar
+        if root.total-count > 0 : HorizontalLayout {
+            spacing: 12px;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                background: Theme.surface-muted;
+                border-radius: Theme.radius;
+                horizontal-stretch: 0;
+
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+                    alignment: start;
+
+                    SegmentedTab {
+                        text: "All";
+                        count: root.total-count;
+                        active: root.active-filter == "all";
+                        clicked => {
+                            root.active-filter = "all";
+                            root.filter-changed("all");
+                        }
+                    }
+                    SegmentedTab {
+                        text: "Daemons";
+                        count: root.daemon-count;
+                        active: root.active-filter == "daemon";
+                        clicked => {
+                            root.active-filter = "daemon";
+                            root.filter-changed("daemon");
+                        }
+                    }
+                    SegmentedTab {
+                        text: "Runtimes";
+                        count: root.runtime-count;
+                        active: root.active-filter == "runtime";
+                        clicked => {
+                            root.active-filter = "runtime";
+                            root.filter-changed("runtime");
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: transparent;
+            }
+
+            LineEdit {
+                width: 240px;
+                placeholder-text: "Filter services…";
+                text <=> root.filter-query;
+                edited(text) => { root.search-changed(text); }
+            }
+        }
+
+        // Unified Services Table Card
+        if root.total-count > 0 : Rectangle {
             vertical-stretch: 1;
             background: Theme.surface;
             border-radius: Theme.radius;
@@ -159,22 +245,22 @@ export component ServicesView {
 
                         Text {
                             text: "Service";
-                            width: 160px;
+                            width: 230px;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
                             vertical-alignment: center;
                         }
                         Text {
-                            text: "Version";
-                            width: 72px;
+                            text: "Active Version";
+                            width: 168px;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
                             vertical-alignment: center;
                         }
                         Text {
-                            text: "Path";
+                            text: "Source";
                             horizontal-stretch: 1;
                             font-size: Theme.font-xs;
                             font-weight: 600;
@@ -183,28 +269,19 @@ export component ServicesView {
                         }
                         Text {
                             text: "Status";
+                            width: 108px;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Actions";
                             width: 96px;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: "Control";
-                            width: 52px;
-                            font-size: Theme.font-xs;
-                            font-weight: 600;
-                            color: Theme.text-muted;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: "Action";
-                            width: 44px;
-                            font-size: Theme.font-xs;
-                            font-weight: 600;
-                            color: Theme.text-muted;
-                            horizontal-alignment: center;
+                            horizontal-alignment: right;
                             vertical-alignment: center;
                         }
                     }
@@ -222,285 +299,465 @@ export component ServicesView {
                         width: sv.visible-width;
                         alignment: start;
 
-                        for service in root.services : VerticalLayout {
-                            // Primary compact row
-                            Rectangle {
-                                min-height: 52px;
-                                background: root.expanded-id == service.id ? Theme.surface-muted.with-alpha(0.5) : Theme.surface;
+                        if root.services.length == 0 : Rectangle {
+                            background: Theme.surface;
 
-                                HorizontalLayout {
-                                    padding-left: 16px;
-                                    padding-right: 16px;
-                                    padding-top: 8px;
-                                    padding-bottom: 8px;
-                                    spacing: 12px;
-                                    cross-axis-alignment: center;
+                            HorizontalLayout {
+                                padding: 24px;
+                                alignment: center;
 
-                                    // Service name + source
-                                    VerticalLayout {
-                                        width: 160px;
-                                        spacing: 2px;
+                                Text {
+                                    text: "No services match the current filter.";
+                                    font-size: Theme.font-sm;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                        }
 
-                                        Text {
-                                            text: service.name;
-                                            font-size: Theme.font-base;
-                                            font-weight: 600;
-                                            color: Theme.text;
-                                            overflow: elide;
+                        for group in root.services : VerticalLayout {
+                            // Canonical outer row (e.g. "PostgreSQL", "Node.js")
+                                Rectangle {
+                                    min-height: 58px;
+                                    background: root.expanded-key == group.group-key
+                                        ? Theme.surface-muted.with-alpha(0.45)
+                                        : Theme.surface;
+
+                                    HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 8px;
+                                        padding-bottom: 8px;
+                                        spacing: 12px;
+                                        cross-axis-alignment: center;
+
+                                        // Service canonical name + category/port meta
+                                        VerticalLayout {
+                                            width: 230px;
+                                            spacing: 2px;
+
+                                            Text {
+                                                text: group.display-name;
+                                                font-size: Theme.font-base;
+                                                font-weight: 600;
+                                                color: Theme.text;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: group.meta-subtitle;
+                                                font-size: Theme.font-xs;
+                                                color: Theme.text-muted;
+                                                overflow: elide;
+                                            }
                                         }
+
+                                        // Active Version pill + count
+                                        HorizontalLayout {
+                                            width: 168px;
+                                            spacing: 6px;
+                                            alignment: start;
+                                            cross-axis-alignment: center;
+
+                                            Rectangle {
+                                                height: 24px;
+                                                border-radius: Theme.radius-sm;
+                                                background: root.expanded-key == group.group-key
+                                                    ? Theme.accent-soft
+                                                    : Theme.surface-muted;
+
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 8px;
+                                                    alignment: center;
+
+                                                    Text {
+                                                        text: "v" + group.active-version;
+                                                        font-size: Theme.font-xs;
+                                                        font-weight: 600;
+                                                        font-family: "monospace";
+                                                        color: root.expanded-key == group.group-key
+                                                            ? Theme.accent
+                                                            : Theme.text;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                            Text {
+                                                text: group.installed-count + " installed";
+                                                font-size: Theme.font-xs;
+                                                color: Theme.text-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        // Source summary
                                         Text {
-                                            text: (service.source == "managed" ? "Managed" : "External")
-                                                + (service.ports-summary != "" ? " · " + service.ports-summary : "");
-                                            font-size: Theme.font-xs;
+                                            text: group.source-summary;
+                                            horizontal-stretch: 1;
+                                            font-size: Theme.font-sm;
                                             color: Theme.text-muted;
                                             overflow: elide;
+                                            vertical-alignment: center;
                                         }
-                                    }
 
-                                    // Version
-                                    Text {
-                                        text: service.version;
-                                        width: 72px;
-                                        font-size: Theme.font-sm;
-                                        font-weight: 600;
-                                        color: Theme.accent;
-                                        font-family: "monospace";
-                                        overflow: elide;
-                                        vertical-alignment: center;
-                                    }
+                                        // Status badge (icon + text)
+                                        HorizontalLayout {
+                                            width: 108px;
+                                            alignment: start;
+                                            cross-axis-alignment: center;
 
-                                    // Binary path
-                                    Text {
-                                        text: service.binary-path;
-                                        horizontal-stretch: 1;
-                                        font-size: Theme.font-xs;
-                                        color: Theme.text-muted;
-                                        overflow: elide;
-                                        vertical-alignment: center;
-                                    }
-
-                                    // Status pill
-                                    HorizontalLayout {
-                                        width: 96px;
-                                        alignment: start;
-                                        cross-axis-alignment: center;
-
-                                        StatusBadge {
-                                            kind: StatusHelpers.status-kind(service.status);
+                                            InlineStatusBadge {
+                                                label: group.status-label;
+                                                tone: group.status-tone;
+                                            }
                                         }
-                                    }
 
-                                    // Quick Start / Stop toggle
-                                    HorizontalLayout {
-                                        width: 52px;
-                                        alignment: center;
-                                        cross-axis-alignment: center;
+                                        // Quick control + Expand disclosure
+                                        HorizontalLayout {
+                                            width: 96px;
+                                            spacing: 6px;
+                                            alignment: end;
+                                            cross-axis-alignment: center;
 
-                                        if service.can-start : IconButton {
-                                            icon: @image-url("../../../../assets/icons/play.svg");
-                                            label: "Start " + service.name;
-                                            icon-color: Theme.success;
-                                            clicked => { root.start-service(service.id); }
-                                        }
-                                        if !service.can-start : IconButton {
-                                            icon: @image-url("../../../../assets/icons/stop.svg");
-                                            label: "Stop " + service.name;
-                                            icon-color: Theme.danger;
-                                            enabled: service.can-stop;
-                                            clicked => { root.stop-service(service.id); }
-                                        }
-                                    }
-
-                                    // More actions / expand drawer toggle
-                                    HorizontalLayout {
-                                        width: 44px;
-                                        alignment: center;
-                                        cross-axis-alignment: center;
-
-                                        IconButton {
-                                            icon: @image-url("../../../../assets/icons/more.svg");
-                                            label: (root.expanded-id == service.id ? "Hide details for " : "More actions for ") + service.name;
-                                            active: root.expanded-id == service.id;
-                                            clicked => {
-                                                if root.expanded-id == service.id {
-                                                    root.expanded-id = "";
-                                                } else {
-                                                    root.expanded-id = service.id;
+                                            if group.kind == "daemon" && group.can-start : IconButton {
+                                                icon: @image-url("../../../../assets/icons/play.svg");
+                                                label: "Start " + group.display-name;
+                                                icon-color: Theme.success;
+                                                clicked => { root.start-service(group.active-id); }
+                                            }
+                                            if group.kind == "daemon" && !group.can-start : IconButton {
+                                                icon: @image-url("../../../../assets/icons/stop.svg");
+                                                label: "Stop " + group.display-name;
+                                                icon-color: Theme.danger;
+                                                enabled: group.can-stop;
+                                                clicked => { root.stop-service(group.active-id); }
+                                            }
+                                            IconButton {
+                                                icon: @image-url("../../../../assets/icons/more.svg");
+                                                label: (root.expanded-key == group.group-key ? "Collapse " : "Manage versions for ") + group.display-name;
+                                                active: root.expanded-key == group.group-key;
+                                                clicked => {
+                                                    if root.expanded-key == group.group-key {
+                                                        root.expanded-key = "";
+                                                    } else {
+                                                        root.expanded-key = group.group-key;
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            // Always-visible conflict warning if any port conflicts exist
-                            if service.conflict-summary != "" : Rectangle {
-                                background: Theme.warning-soft;
+                                // Always-visible conflict warning for active daemon
+                                if group.conflict-summary != "" : Rectangle {
+                                    background: Theme.warning-soft;
 
-                                HorizontalLayout {
-                                    padding-left: 16px;
-                                    padding-right: 16px;
-                                    padding-top: 8px;
-                                    padding-bottom: 8px;
-                                    spacing: 8px;
-                                    cross-axis-alignment: center;
-
-                                    Text {
-                                        text: "Port conflict: " + service.conflict-summary;
-                                        font-size: Theme.font-xs;
-                                        font-weight: 600;
-                                        color: Theme.warning;
-                                        horizontal-stretch: 1;
-                                        wrap: word-wrap;
-                                    }
-                                    if service.can-edit-ports : Button {
-                                        text: "Edit Ports";
-                                        clicked => {
-                                            root.request-edit(
-                                                service.id,
-                                                service.name,
-                                                service.port1-label,
-                                                service.port1-port,
-                                                service.port2-label,
-                                                service.port2-port,
-                                                service.has-port2
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Expandable details & secondary actions drawer
-                            if root.expanded-id == service.id : Rectangle {
-                                background: Theme.surface-muted;
-
-                                VerticalLayout {
-                                    padding-left: 16px;
-                                    padding-right: 16px;
-                                    padding-top: 12px;
-                                    padding-bottom: 12px;
-                                    spacing: 8px;
-
-                                    // Secondary actions row
                                     HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 8px;
+                                        padding-bottom: 8px;
                                         spacing: 8px;
                                         cross-axis-alignment: center;
 
-                                        if service.can-restart : Button {
-                                            text: "Restart";
-                                            clicked => { root.restart-service(service.id); }
+                                        Text {
+                                            text: "Port conflict: " + group.conflict-summary;
+                                            font-size: Theme.font-xs;
+                                            font-weight: 600;
+                                            color: Theme.warning;
+                                            horizontal-stretch: 1;
+                                            wrap: word-wrap;
                                         }
-                                        if service.can-reload : Button {
-                                            text: "Reload";
-                                            clicked => { root.reload-service(service.id); }
-                                        }
-                                        Button {
-                                            text: "Logs";
-                                            clicked => { root.request-logs(service.id); }
-                                        }
-                                        if service.can-edit-ports : Button {
+                                        if group.can-edit-ports : Button {
                                             text: "Edit Ports";
                                             clicked => {
                                                 root.request-edit(
-                                                    service.id,
-                                                    service.name,
-                                                    service.port1-label,
-                                                    service.port1-port,
-                                                    service.port2-label,
-                                                    service.port2-port,
-                                                    service.has-port2
+                                                    group.active-id,
+                                                    group.display-name + " " + group.active-version,
+                                                    group.port1-label,
+                                                    group.port1-port,
+                                                    group.port2-label,
+                                                    group.port2-port,
+                                                    group.has-port2
                                                 );
                                             }
                                         }
-                                        if service.can-open-web-ui : Button {
-                                            text: "Open Web UI";
-                                            clicked => { root.open-web-ui(service.id); }
-                                        }
-
-                                        Rectangle {
-                                            horizontal-stretch: 1;
-                                            background: transparent;
-                                        }
-
-                                        if service.pid > 0 : Text {
-                                            text: "PID " + service.pid;
-                                            font-size: Theme.font-xs;
-                                            font-family: "monospace";
-                                            color: Theme.text-muted;
-                                            vertical-alignment: center;
-                                        }
-                                        if service.can-force-stop : DangerButton {
-                                            text: "Force Stop";
-                                            clicked => { root.force-stop-service(service.id); }
-                                        }
-                                        DangerButton {
-                                            text: "Remove";
-                                            enabled: service.can-remove;
-                                            clicked => {
-                                                root.request-remove(
-                                                    service.id,
-                                                    service.name,
-                                                    service.service-type,
-                                                    service.source,
-                                                    service.data-dir
-                                                );
-                                            }
-                                        }
-                                    }
-
-                                    // Opt-in auto-start (disabled by default)
-                                    VerticalLayout {
-                                        spacing: 2px;
-
-                                        CheckBox {
-                                            text: "Start automatically when Devora launches";
-                                            checked: service.auto-start;
-                                            toggled => { root.set-auto-start(service.id, self.checked); }
-                                        }
-                                        Text {
-                                            text: "Opt-in and disabled by default. Devora starts this service on launch only after you enable this option.";
-                                            font-size: Theme.font-xs;
-                                            color: Theme.text-muted;
-                                            wrap: word-wrap;
-                                        }
-                                    }
-
-                                    // Paths & connection details
-                                    CopyablePathRow {
-                                        label: "Binary";
-                                        value: service.binary-path;
-                                        copy(label, text) => { root.copy-text(label, text); }
-                                    }
-                                    if service.data-dir != "" : CopyablePathRow {
-                                        label: "Data";
-                                        value: service.data-dir;
-                                        copy(label, text) => { root.copy-text(label, text); }
-                                    }
-                                    if service.config-path != "" : CopyablePathRow {
-                                        label: "Config";
-                                        value: service.config-path;
-                                        copy(label, text) => { root.copy-text(label, text); }
-                                    }
-                                    if service.connection-uri != "" : CopyablePathRow {
-                                        label: "Connection URI";
-                                        value: service.connection-uri;
-                                        value-color: Theme.accent;
-                                        copy(label, text) => { root.copy-text(label, text); }
-                                    }
-                                    if service.web-ui-url != "" : CopyablePathRow {
-                                        label: "Web UI";
-                                        value: service.web-ui-url;
-                                        value-color: Theme.accent;
-                                        copy(label, text) => { root.copy-text(label, text); }
                                     }
                                 }
-                            }
 
-                            // Subtle row separator
-                            Rectangle {
-                                height: 1px;
-                                background: Theme.border;
-                            }
+                                // Expanded Versions & Instance Drawer
+                                if root.expanded-key == group.group-key : Rectangle {
+                                    background: Theme.surface-muted;
+
+                                    VerticalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        padding-top: 14px;
+                                        padding-bottom: 14px;
+                                        spacing: 12px;
+
+                                        // Drawer top bar
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            cross-axis-alignment: center;
+
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+
+                                                Text {
+                                                    text: group.display-name + " versions";
+                                                    font-size: Theme.font-sm;
+                                                    font-weight: 600;
+                                                    color: Theme.text;
+                                                }
+                                                Text {
+                                                    text: "Switch active version, install newer releases, or load another local binary.";
+                                                    font-size: Theme.font-xs;
+                                                    color: Theme.text-muted;
+                                                }
+                                            }
+                                            Button {
+                                                text: "Load Local Version…";
+                                                enabled: !root.installing;
+                                                clicked => { root.load-local-version(group.kind, group.type-id); }
+                                            }
+                                        }
+
+                                        // Installed + Available Versions Card
+                                        Rectangle {
+                                            background: Theme.surface;
+                                            border-radius: Theme.radius;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            clip: true;
+
+                                            VerticalLayout {
+                                                // Installed versions
+                                                for ver in group.versions : VerticalLayout {
+                                                    Rectangle {
+                                                        background: Theme.surface;
+
+                                                        HorizontalLayout {
+                                                            padding-left: 14px;
+                                                            padding-right: 14px;
+                                                            padding-top: 10px;
+                                                            padding-bottom: 10px;
+                                                            spacing: 10px;
+                                                            cross-axis-alignment: center;
+
+                                                            // Version number
+                                                            Text {
+                                                                text: ver.version;
+                                                                width: 68px;
+                                                                font-size: Theme.font-sm;
+                                                                font-weight: 600;
+                                                                font-family: "monospace";
+                                                                color: Theme.text;
+                                                                vertical-alignment: center;
+                                                            }
+
+                                                            // Active / Default badge
+                                                            if ver.is-active : InlineStatusBadge {
+                                                                label: ver.kind == "runtime" ? "Default" : "Active";
+                                                                tone: "accent";
+                                                            }
+
+                                                            // Source pill
+                                                            Rectangle {
+                                                                height: 22px;
+                                                                border-radius: Theme.radius-pill;
+                                                                background: Theme.neutral-soft;
+
+                                                                HorizontalLayout {
+                                                                    padding-left: 8px;
+                                                                    padding-right: 8px;
+                                                                    alignment: center;
+
+                                                                    Text {
+                                                                        text: ver.source == "managed" ? "Managed" : "External";
+                                                                        font-size: Theme.font-xs;
+                                                                        font-weight: 500;
+                                                                        color: Theme.text-muted;
+                                                                        vertical-alignment: center;
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            // Binary path
+                                                            Text {
+                                                                text: ver.binary-path;
+                                                                horizontal-stretch: 1;
+                                                                font-size: Theme.font-xs;
+                                                                font-family: "monospace";
+                                                                color: Theme.text-muted;
+                                                                overflow: elide;
+                                                                vertical-alignment: center;
+                                                            }
+
+                                                            // Per-version actions
+                                                            HorizontalLayout {
+                                                                spacing: 6px;
+                                                                cross-axis-alignment: center;
+
+                                                                if !ver.is-active && ver.kind == "daemon" : Button {
+                                                                    text: "Use " + ver.version;
+                                                                    clicked => { root.set-active-service-version(ver.id); }
+                                                                }
+                                                                if !ver.is-active && ver.kind == "runtime" : Button {
+                                                                    text: "Set Default";
+                                                                    clicked => { root.set-default-runtime(ver.id); }
+                                                                }
+                                                                if ver.kind == "daemon" && ver.is-active : Button {
+                                                                    text: "Logs";
+                                                                    clicked => { root.request-logs(ver.id); }
+                                                                }
+                                                                if ver.kind == "daemon" && ver.can-edit-ports : Button {
+                                                                    text: "Edit Ports";
+                                                                    clicked => {
+                                                                        root.request-edit(
+                                                                            ver.id,
+                                                                            ver.name,
+                                                                            ver.port1-label,
+                                                                            ver.port1-port,
+                                                                            ver.port2-label,
+                                                                            ver.port2-port,
+                                                                            ver.has-port2
+                                                                        );
+                                                                    }
+                                                                }
+                                                                if ver.kind == "daemon" && ver.can-restart : Button {
+                                                                    text: "Restart";
+                                                                    clicked => { root.restart-service(ver.id); }
+                                                                }
+                                                                if ver.kind == "daemon" && ver.can-open-web-ui : Button {
+                                                                    text: "Web UI";
+                                                                    clicked => { root.open-web-ui(ver.id); }
+                                                                }
+                                                                if ver.kind == "daemon" && ver.can-force-stop : DangerButton {
+                                                                    text: "Force Stop";
+                                                                    clicked => { root.force-stop-service(ver.id); }
+                                                                }
+                                                                if ver.kind == "daemon" : DangerButton {
+                                                                    text: "Remove";
+                                                                    enabled: ver.can-remove;
+                                                                    clicked => {
+                                                                        root.request-remove-service(
+                                                                            ver.id,
+                                                                            ver.name,
+                                                                            ver.type-id,
+                                                                            ver.source,
+                                                                            ver.data-dir
+                                                                        );
+                                                                    }
+                                                                }
+                                                                if ver.kind == "runtime" : DangerButton {
+                                                                    text: "Remove";
+                                                                    clicked => {
+                                                                        root.request-remove-runtime(
+                                                                            ver.id,
+                                                                            ver.name,
+                                                                            ver.source,
+                                                                            ver.install-dir
+                                                                        );
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        height: 1px;
+                                                        background: Theme.border;
+                                                    }
+                                                }
+
+                                                // Available online versions to install directly from Services page
+                                                for avail in group.available-versions : VerticalLayout {
+                                                    Rectangle {
+                                                        background: Theme.bg;
+
+                                                        HorizontalLayout {
+                                                            padding-left: 14px;
+                                                            padding-right: 14px;
+                                                            padding-top: 10px;
+                                                            padding-bottom: 10px;
+                                                            spacing: 10px;
+                                                            cross-axis-alignment: center;
+
+                                                            Text {
+                                                                text: avail.version;
+                                                                width: 68px;
+                                                                font-size: Theme.font-sm;
+                                                                font-weight: 600;
+                                                                font-family: "monospace";
+                                                                color: Theme.text;
+                                                                vertical-alignment: center;
+                                                            }
+
+                                                            if avail.is-latest : InlineStatusBadge {
+                                                                label: "Latest";
+                                                                tone: "success";
+                                                            }
+
+                                                            Text {
+                                                                text: "Available online"
+                                                                    + (avail.size-label != "" ? " · " + avail.size-label : "")
+                                                                    + " · SHA-256 verified";
+                                                                horizontal-stretch: 1;
+                                                                font-size: Theme.font-xs;
+                                                                color: Theme.text-muted;
+                                                                overflow: elide;
+                                                                vertical-alignment: center;
+                                                            }
+
+                                                            Button {
+                                                                text: "Install " + avail.version;
+                                                                enabled: !root.installing;
+                                                                clicked => {
+                                                                    root.install-version(avail.kind, avail.type-id, avail.version);
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Rectangle {
+                                                        height: 1px;
+                                                        background: Theme.border;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Active daemon instance footer bar (auto-start + connection URI)
+                                        if group.kind == "daemon" : VerticalLayout {
+                                            spacing: 8px;
+
+                                            CheckBox {
+                                                text: "Start automatically when Devora launches";
+                                                checked: group.auto-start;
+                                                toggled => { root.set-auto-start(group.active-id, self.checked); }
+                                            }
+                                            if group.connection-uri != "" : CopyablePathRow {
+                                                label: "URI";
+                                                value: group.connection-uri;
+                                                value-color: Theme.accent;
+                                                copy(label, text) => { root.copy-text(label, text); }
+                                            }
+                                            if group.web-ui-url != "" : CopyablePathRow {
+                                                label: "Web UI";
+                                                value: group.web-ui-url;
+                                                value-color: Theme.accent;
+                                                copy(label, text) => { root.copy-text(label, text); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Row separator
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border;
+                                }
                         }
                     }
                 }

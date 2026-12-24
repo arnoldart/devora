@@ -259,6 +259,19 @@ impl AppCore {
                 self.detected = detected;
                 self.state_events()
             }
+            AppCommand::ScanAll => {
+                self.detected = self.services.scan_external();
+                self.detected_runtimes = self.runtimes.scan_external();
+                self.state_events()
+            }
+            AppCommand::SetActiveServiceVersion { id } => {
+                self.set_active_service_version_impl(&id).await
+            }
+            AppCommand::RegisterCustomBinary {
+                kind,
+                type_id,
+                binary_path,
+            } => self.register_custom_binary_impl(&kind, &type_id, &binary_path),
             AppCommand::RegisterDetectedService {
                 service_type,
                 binary_path,
@@ -515,9 +528,96 @@ impl AppCore {
         let manager = self.services.clone();
         let adapter = manager.adapter(instance.service_type)?;
         adapter.prepare_instance(&mut instance, &self.dirs)?;
+        let has_sibling = self
+            .db
+            .services()
+            .list()?
+            .iter()
+            .any(|svc| svc.service_type == instance.service_type && svc.id != instance.id);
+        if !has_sibling {
+            instance.is_active = true;
+        }
         instance.updated_at = now_rfc3339();
         self.db.services().upsert(&instance)?;
         Ok(())
+    }
+
+    async fn set_active_service_version_impl(&mut self, id: &str) -> Vec<AppEvent> {
+        let target = match self.db.services().find_by_id(id) {
+            Ok(Some(instance)) => instance,
+            Ok(None) => return error_event(format!("Service instance '{id}' not found")),
+            Err(error) => return error_event(format!("Failed to load service: {error}")),
+        };
+        let mut events = Vec::new();
+        // Auto-stop any currently running sibling of the same service_type before activating.
+        if let Ok(siblings) = self.db.services().list() {
+            for sibling in siblings {
+                if sibling.service_type == target.service_type
+                    && sibling.id != target.id
+                    && sibling.status.is_active()
+                {
+                    let (stop_events, _) = self.stop_service_impl(&sibling.id).await;
+                    events.extend(stop_events);
+                }
+            }
+        }
+        match self.db.services().set_active(id) {
+            Ok(true) => {
+                events.push(AppEvent::NoticeOccurred {
+                    message: format!(
+                        "{} active version switched to v{}",
+                        target.service_type.display_name(),
+                        target.version
+                    ),
+                });
+                events.extend(self.state_events());
+                events
+            }
+            Ok(false) => error_event(format!("Service instance '{id}' not found")),
+            Err(error) => error_event(format!("Failed to switch active version: {error}")),
+        }
+    }
+
+    fn register_custom_binary_impl(
+        &mut self,
+        kind: &str,
+        type_id: &str,
+        binary_path: &str,
+    ) -> Vec<AppEvent> {
+        let trimmed = binary_path.trim();
+        if trimmed.is_empty() {
+            return error_event("No binary path selected");
+        }
+        if kind == "daemon" {
+            if let Some(service_type) = ServiceType::parse(type_id) {
+                return self.register_detected_impl(service_type, trimmed);
+            }
+        }
+        if kind == "runtime" {
+            if let Some(runtime_type) = RuntimeType::parse(type_id) {
+                return self.register_detected_runtime_impl(runtime_type, trimmed);
+            }
+        }
+        // Auto-detect matching adapter when called from general Browse Binary...
+        let candidate = PathBuf::from(trimmed);
+        for service_type in self.services.supported_services() {
+            if let Ok(adapter) = self.services.adapter(service_type) {
+                if adapter.validate_binary(&candidate).is_ok() {
+                    return self.register_detected_impl(service_type, trimmed);
+                }
+            }
+        }
+        for runtime_type in self.runtimes.supported_runtimes() {
+            if let Ok(adapter) = self.runtimes.adapter(runtime_type) {
+                if adapter.validate_executable(&candidate).is_ok() {
+                    return self.register_detected_runtime_impl(runtime_type, trimmed);
+                }
+            }
+        }
+        error_event(format!(
+            "Could not recognize '{}' as a supported service or runtime binary",
+            trimmed
+        ))
     }
 
     fn install_managed_impl(

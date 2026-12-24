@@ -324,6 +324,7 @@ mod tests {
             ports: NginxAdapter.default_ports(),
             status: devora_domain::ServiceStatus::Stopped,
             log_dir: "/tmp/nginx-logs".to_string(),
+            is_active: true,
             created_at: String::new(),
             updated_at: String::new(),
         };

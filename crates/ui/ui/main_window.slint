@@ -1,7 +1,6 @@
 import { Theme } from "theme.slint";
 import { Sidebar } from "components/sidebar.slint";
 import {
-    AddRuntimeDialog,
     AddServiceDialog,
     ConfirmActionDialog,
     ConfirmRemoveDialog,
@@ -11,19 +10,17 @@ import {
 } from "components/dialogs.slint";
 import { DashboardView } from "views/dashboard.slint";
 import { ServicesView } from "views/services.slint";
-import { RuntimesView } from "views/runtimes.slint";
 import { ProjectsView } from "views/projects.slint";
 import { PortsView } from "views/ports.slint";
 import { SettingsView } from "views/settings.slint";
 import {
-    DetectedRow,
-    DetectedRuntimeRow,
-    ManagedOption,
     PortRow,
     ProjectRow,
-    RuntimeManagedOption,
     RuntimeRow,
     ServiceRow,
+    UnifiedCatalogRow,
+    UnifiedDetectedRow,
+    UnifiedServiceRow,
 } from "models.slint";
 import { Button, Palette } from "std-widgets.slint";
 
@@ -95,16 +92,21 @@ export component MainWindow inherits Window {
     in property <bool> os-autostart: false;
     in property <string> os-autostart-location: "";
 
-    // Tahap 1 state
-    in property <[ServiceRow]> services;
-    in property <[DetectedRow]> detected-services;
-    in property <[ManagedOption]> managed-options;
-    in property <[PortRow]> port-rows;
+    // Unified Services state
+    in property <[UnifiedServiceRow]> unified-services;
+    in property <int> unified-total-count: 0;
+    in property <int> unified-daemon-count: 0;
+    in property <int> unified-runtime-count: 0;
+    in-out property <string> services-search: "";
+    in property <[UnifiedCatalogRow]> unified-catalog;
+    in-out property <string> catalog-search: "";
+    in property <[UnifiedDetectedRow]> unified-detected;
+    in-out property <int> add-dialog-tab: 0;
 
-    // Tahap 2 state
+    // Legacy state kept for Dashboard & Projects views
+    in property <[ServiceRow]> services;
+    in property <[PortRow]> port-rows;
     in property <[RuntimeRow]> runtimes;
-    in property <[DetectedRuntimeRow]> detected-runtimes;
-    in property <[RuntimeManagedOption]> runtime-managed;
 
     // Tahap 3 state
     in property <[ProjectRow]> projects;
@@ -149,7 +151,6 @@ export component MainWindow inherits Window {
     in-out property <string> remove-source: "";
     in-out property <string> remove-data-dir: "";
     in-out property <bool> remove-has-data-dir: false;
-    in-out property <bool> show-add-runtime-dialog: false;
     in-out property <bool> show-remove-runtime: false;
     in-out property <string> remove-runtime-id: "";
     in-out property <string> remove-runtime-name: "";
@@ -161,7 +162,6 @@ export component MainWindow inherits Window {
         || root.show-logs
         || root.show-edit
         || root.show-remove
-        || root.show-add-runtime-dialog
         || root.show-remove-runtime
         || root.show-apply-hosts
         || root.show-reset-settings;
@@ -171,10 +171,19 @@ export component MainWindow inherits Window {
     callback open-data-folder();
     callback copy-text(string, string);
 
+    // Unified Services callbacks
+    callback scan-all();
+    callback services-filter-changed(string);
+    callback services-search-changed(string);
+    callback catalog-category-changed(string);
+    callback catalog-search-changed(string);
+    callback select-catalog-version(string, string, int);
+    callback install-unified-item(string, string, string);
+    callback load-detected-item(string, string, string);
+    callback browse-local-binary(string, string);
+    callback set-active-service-version(string);
+
     // Tahap 1 callbacks
-    callback scan-services();
-    callback register-service(string, string);
-    callback install-managed(string, string);
     callback cancel-install();
     callback start-service(string);
     callback stop-service(string);
@@ -191,9 +200,6 @@ export component MainWindow inherits Window {
 
     // Tahap 2 callbacks
     callback reload-service(string);
-    callback scan-runtimes();
-    callback register-runtime(string, string);
-    callback install-runtime(string, string);
     callback set-default-runtime(string);
     callback remove-runtime(string);
 
@@ -277,23 +283,30 @@ export component MainWindow inherits Window {
                         restart-service(id) => { root.restart-service(id); }
                         open-web-ui(id) => { root.open-web-ui(id); }
                         open-services() => { root.current-page = 1; }
-                        open-ports() => { root.current-page = 4; }
-                        open-projects() => { root.current-page = 3; }
+                        open-ports() => { root.current-page = 3; }
+                        open-projects() => { root.current-page = 2; }
                     }
                     if root.current-page == 1 : ServicesView {
                         x: 0px;
                         y: 0px;
                         width: 100%;
                         height: 100%;
-                        services: root.services;
+                        services: root.unified-services;
+                        total-count: root.unified-total-count;
+                        daemon-count: root.unified-daemon-count;
+                        runtime-count: root.unified-runtime-count;
+                        filter-query <=> root.services-search;
                         installing: root.installing;
                         install-label: root.install-label;
                         install-progress: root.install-progress;
                         install-detail: root.install-detail;
-                        open-add-dialog() => {
+                        open-add-dialog(tab) => {
+                            root.add-dialog-tab = tab;
                             root.show-add-dialog = true;
-                            root.scan-services();
+                            root.scan-all();
                         }
+                        filter-changed(f) => { root.services-filter-changed(f); }
+                        search-changed(q) => { root.services-search-changed(q); }
                         start-service(id) => { root.start-service(id); }
                         stop-service(id) => { root.stop-service(id); }
                         force-stop-service(id) => { root.force-stop-service(id); }
@@ -318,7 +331,7 @@ export component MainWindow inherits Window {
                             root.edit-has-port2 = has2;
                             root.show-edit = true;
                         }
-                        request-remove(id, name, service-type, source, data-dir) => {
+                        request-remove-service(id, name, service-type, source, data-dir) => {
                             root.remove-id = id;
                             root.remove-name = name;
                             root.remove-type = service-type;
@@ -327,36 +340,6 @@ export component MainWindow inherits Window {
                             root.remove-has-data-dir = data-dir != "";
                             root.show-remove = true;
                         }
-                        open-web-ui(id) => { root.open-web-ui(id); }
-                        cancel-install() => { root.cancel-install(); }
-                        copy-text(label, text) => { root.copy-text(label, text); }
-                        set-auto-start(id, enabled) => { root.set-service-auto-start(id, enabled); }
-                    }
-                    if root.current-page == 2 : RuntimesView {
-                        x: 0px;
-                        y: 0px;
-                        width: 100%;
-                        height: 100%;
-                        runtimes: root.runtimes;
-                        detected-runtimes: root.detected-runtimes;
-                        runtime-managed: root.runtime-managed;
-                        installing: root.installing;
-                        install-label: root.install-label;
-                        install-progress: root.install-progress;
-                        install-detail: root.install-detail;
-                        open-add-dialog() => {
-                            root.show-add-runtime-dialog = true;
-                            root.scan-runtimes();
-                        }
-                        scan-runtimes() => { root.scan-runtimes(); }
-                        register-runtime(runtime-type, executable-path) => {
-                            root.register-runtime(runtime-type, executable-path);
-                        }
-                        install-runtime(runtime-type, version) => {
-                            root.install-runtime(runtime-type, version);
-                        }
-                        cancel-install() => { root.cancel-install(); }
-                        set-default-runtime(id) => { root.set-default-runtime(id); }
                         request-remove-runtime(id, name, source, install-dir) => {
                             root.remove-runtime-id = id;
                             root.remove-runtime-name = name;
@@ -364,9 +347,20 @@ export component MainWindow inherits Window {
                             root.remove-runtime-install-dir = install-dir;
                             root.show-remove-runtime = true;
                         }
+                        open-web-ui(id) => { root.open-web-ui(id); }
+                        set-active-service-version(id) => { root.set-active-service-version(id); }
+                        set-default-runtime(id) => { root.set-default-runtime(id); }
+                        install-version(kind, type-id, version) => {
+                            root.install-unified-item(kind, type-id, version);
+                        }
+                        load-local-version(kind, type-id) => {
+                            root.browse-local-binary(kind, type-id);
+                        }
+                        cancel-install() => { root.cancel-install(); }
                         copy-text(label, text) => { root.copy-text(label, text); }
+                        set-auto-start(id, enabled) => { root.set-service-auto-start(id, enabled); }
                     }
-                    if root.current-page == 3 : ProjectsView {
+                    if root.current-page == 2 : ProjectsView {
                         x: 0px;
                         y: 0px;
                         width: 100%;
@@ -394,7 +388,7 @@ export component MainWindow inherits Window {
                         copy-text(label, text) => { root.copy-text(label, text); }
                         set-local-domain(id, domain) => { root.set-project-local-domain(id, domain); }
                     }
-                    if root.current-page == 4 : PortsView {
+                    if root.current-page == 3 : PortsView {
                         x: 0px;
                         y: 0px;
                         width: 100%;
@@ -406,7 +400,7 @@ export component MainWindow inherits Window {
                         refresh-ports() => { root.refresh-ports(); }
                         copy-text(label, text) => { root.copy-text(label, text); }
                     }
-                    if root.current-page == 5 : SettingsView {
+                    if root.current-page == 4 : SettingsView {
                         x: 0px;
                         y: 0px;
                         width: 100%;
@@ -538,7 +532,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Add / Detect Service modal overlay (covers entire window including sidebar)
+    // Unified Add Service modal overlay (covers entire window including sidebar)
     if root.show-add-dialog : ModalOverlay {
         close-on-escape: !root.installing;
         escape-pressed() => { root.show-add-dialog = false; }
@@ -548,16 +542,28 @@ export component MainWindow inherits Window {
             available-height: root.height;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            detected: root.detected-services;
-            managed: root.managed-options;
+            catalog: root.unified-catalog;
+            detected: root.unified-detected;
+            initial-tab <=> root.add-dialog-tab;
+            catalog-search <=> root.catalog-search;
             downloading: root.installing;
             progress-label: root.install-label;
             progress-fraction: root.install-progress;
             progress-detail: root.install-detail;
             close() => { root.show-add-dialog = false; }
-            scan() => { root.scan-services(); }
-            register(service-type, binary-path) => { root.register-service(service-type, binary-path); }
-            install(service-type, version) => { root.install-managed(service-type, version); }
+            scan() => { root.scan-all(); }
+            browse-binary() => { root.browse-local-binary("", ""); }
+            catalog-category-changed(cat) => { root.catalog-category-changed(cat); }
+            catalog-search-changed(q) => { root.catalog-search-changed(q); }
+            select-catalog-version(kind, type-id, idx) => {
+                root.select-catalog-version(kind, type-id, idx);
+            }
+            install(kind, type-id, version) => {
+                root.install-unified-item(kind, type-id, version);
+            }
+            load-detected(kind, type-id, binary-path) => {
+                root.load-detected-item(kind, type-id, binary-path);
+            }
             cancel-install() => { root.cancel-install(); }
             copy-text(label, text) => { root.copy-text(label, text); }
         }
@@ -626,35 +632,6 @@ export component MainWindow inherits Window {
                 root.remove-service(root.remove-id, delete-data);
                 root.show-remove = false;
             }
-        }
-    }
-
-    // Add / Detect Runtime modal overlay
-    if root.show-add-runtime-dialog : ModalOverlay {
-        close-on-escape: !root.installing;
-        escape-pressed() => { root.show-add-runtime-dialog = false; }
-
-        AddRuntimeDialog {
-            available-width: root.width;
-            available-height: root.height;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            detected: root.detected-runtimes;
-            managed: root.runtime-managed;
-            downloading: root.installing;
-            progress-label: root.install-label;
-            progress-fraction: root.install-progress;
-            progress-detail: root.install-detail;
-            close() => { root.show-add-runtime-dialog = false; }
-            scan() => { root.scan-runtimes(); }
-            register(runtime-type, executable-path) => {
-                root.register-runtime(runtime-type, executable-path);
-            }
-            install(runtime-type, version) => {
-                root.install-runtime(runtime-type, version);
-            }
-            cancel-install() => { root.cancel-install(); }
-            copy-text(label, text) => { root.copy-text(label, text); }
         }
     }
 

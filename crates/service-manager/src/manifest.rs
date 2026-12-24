@@ -133,14 +133,21 @@ mod tests {
     }
 
     #[test]
-    fn postgresql_manifest_documents_no_managed_install() {
+    fn postgresql_manifest_offers_managed_versions_17_16_15() {
         let manifest = manifest_for(ServiceType::Postgresql).expect("postgres manifest");
-        assert!(manifest.versions.is_empty());
-        assert!(manifest
-            .managed_install_note
-            .as_deref()
-            .unwrap_or("")
-            .contains("Managed install"));
+        assert_eq!(manifest.versions.len(), 3);
+        let versions: Vec<&str> = manifest.versions.iter().map(|v| v.version.as_str()).collect();
+        assert_eq!(versions, vec!["17.12.0", "16.16.0", "15.20.0"]);
+        for version in &manifest.versions {
+            let artifact = version
+                .artifacts
+                .get("macos-aarch64")
+                .expect("macos-aarch64 artifact");
+            assert!(artifact.url.starts_with("https://"));
+            assert_eq!(artifact.sha256.len(), 64);
+            assert_eq!(artifact.format(), Some(ArtifactFormat::TarGz));
+            assert_eq!(artifact.binary, "bin/postgres");
+        }
     }
 
     #[test]

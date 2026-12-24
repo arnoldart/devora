@@ -13,6 +13,15 @@ pub enum AppCommand {
 
     // Tahap 1: services
     ScanServices,
+    ScanAll,
+    SetActiveServiceVersion {
+        id: String,
+    },
+    RegisterCustomBinary {
+        kind: String,
+        type_id: String,
+        binary_path: String,
+    },
     RegisterDetectedService {
         service_type: ServiceType,
         binary_path: String,
@@ -170,6 +179,9 @@ impl AppCommand {
             Self::OpenDataFolder => "open_data_folder",
             Self::UpdateSetting { .. } => "update_setting",
             Self::ScanServices => "scan_services",
+            Self::ScanAll => "scan_all",
+            Self::SetActiveServiceVersion { .. } => "set_active_service_version",
+            Self::RegisterCustomBinary { .. } => "register_custom_binary",
             Self::RegisterDetectedService { .. } => "register_detected_service",
             Self::InstallManagedService { .. } => "install_managed_service",
             Self::CancelInstall => "cancel_install",

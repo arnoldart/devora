@@ -20,6 +20,7 @@ fn sample_service(id: &str, status: ServiceStatus) -> ServiceInstance {
         ],
         status,
         log_dir: "/opt/devora/logs/mailpit".to_string(),
+        is_active: false,
         created_at: "2026-12-21T00:00:00.000Z".to_string(),
         updated_at: "2026-12-21T00:00:00.000Z".to_string(),
     }
@@ -71,7 +72,7 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
     }
 
     // Re-open: migrations must not run again or fail.
@@ -82,7 +83,7 @@ fn open_creates_file_applies_pragmas_and_migrations_idempotently() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(applied, 4);
+    assert_eq!(applied, 5);
 
     for table in [
         "schema_migrations",
@@ -299,4 +300,39 @@ fn runtime_repository_crud_and_single_default_per_type() {
     assert!(repo.delete("node-a").unwrap());
     assert!(!repo.delete("node-a").unwrap());
     assert_eq!(repo.list().unwrap().len(), 2);
+}
+
+#[test]
+fn service_set_active_switches_and_promotes_on_delete() {
+    let db = Database::open_in_memory().unwrap();
+    let repo = db.services();
+
+    let mut pg15 = sample_service("pg-15", ServiceStatus::Stopped);
+    pg15.service_type = ServiceType::Postgresql;
+    pg15.version = "15.8".to_string();
+    pg15.is_active = true;
+
+    let mut pg16 = sample_service("pg-16", ServiceStatus::Stopped);
+    pg16.service_type = ServiceType::Postgresql;
+    pg16.version = "16.16.0".to_string();
+    pg16.is_active = false;
+
+    let mut mailpit = sample_service("mailpit-1", ServiceStatus::Stopped);
+    mailpit.is_active = true;
+
+    repo.upsert(&pg15).unwrap();
+    repo.upsert(&pg16).unwrap();
+    repo.upsert(&mailpit).unwrap();
+
+    assert!(repo.set_active("pg-16").unwrap());
+    assert!(!repo.find_by_id("pg-15").unwrap().unwrap().is_active);
+    assert!(repo.find_by_id("pg-16").unwrap().unwrap().is_active);
+    assert!(
+        repo.find_by_id("mailpit-1").unwrap().unwrap().is_active,
+        "switching postgresql must not affect mailpit active flag"
+    );
+
+    // Deleting active pg-16 promotes remaining sibling pg-15.
+    assert!(repo.delete("pg-16").unwrap());
+    assert!(repo.find_by_id("pg-15").unwrap().unwrap().is_active);
 }

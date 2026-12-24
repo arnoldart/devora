@@ -11,6 +11,7 @@ devora-domain = { workspace = true }
 devora-logging = { workspace = true }
 devora-platform = { workspace = true }
 devora-ui = { workspace = true }
+rfd = { workspace = true }
 slint = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

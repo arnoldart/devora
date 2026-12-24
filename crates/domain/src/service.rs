@@ -66,6 +66,28 @@ impl ServiceType {
             _ => None,
         }
     }
+
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            Self::Mailpit => "Mailpit",
+            Self::Postgresql => "PostgreSQL",
+            Self::Nginx => "Nginx",
+            Self::Mysql => "MySQL",
+            Self::Mariadb => "MariaDB",
+            Self::Redis => "Redis",
+            Self::Apache => "Apache",
+            Self::Memcached => "Memcached",
+        }
+    }
+
+    pub fn category_label(&self) -> &'static str {
+        match self {
+            Self::Postgresql | Self::Mysql | Self::Mariadb => "Database",
+            Self::Nginx | Self::Apache => "Web Server",
+            Self::Redis | Self::Memcached => "Cache",
+            Self::Mailpit => "Email Testing",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -208,6 +230,8 @@ pub struct ServiceInstance {
     pub ports: Vec<ServicePort>,
     pub status: ServiceStatus,
     pub log_dir: String,
+    #[serde(default)]
+    pub is_active: bool,
     pub created_at: String,
     pub updated_at: String,
 }

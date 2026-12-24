@@ -34,6 +34,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0004_p1_features",
         sql: include_str!("../../../migrations/0004_p1_features.sql"),
     },
+    Migration {
+        version: 5,
+        name: "0005_active_service_version",
+        sql: include_str!("../../../migrations/0005_active_service_version.sql"),
+    },
 ];
 
 /// Run all pending migrations, each inside its own transaction. Idempotent.

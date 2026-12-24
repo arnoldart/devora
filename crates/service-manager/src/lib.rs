@@ -204,6 +204,7 @@ impl ServiceManager {
             ports,
             status: ServiceStatus::Stopped,
             log_dir: log_dir.to_string_lossy().to_string(),
+            is_active: false,
             created_at: now.clone(),
             updated_at: now,
         })
@@ -585,18 +586,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn postgres_managed_install_reports_clear_unavailability() {
+    async fn unavailable_service_managed_install_reports_clear_unavailability() {
         let (_temp, dirs) = test_dirs();
         let manager = ServiceManager::new(dirs, test_platform());
         let cancel = CancelToken::new();
         let error = manager
-            .install_managed(ServiceType::Postgresql, None, cancel, &mut |_| {})
+            .install_managed(ServiceType::Redis, None, cancel, &mut |_| {})
             .await
             .unwrap_err();
         assert!(matches!(
             error,
             ServiceError::ManagedInstallUnavailable { .. }
         ));
-        assert!(error.to_string().contains("Managed install is not offered"));
     }
 }

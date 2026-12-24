@@ -25,6 +25,7 @@ pub struct ServiceView {
     pub pid: Option<u32>,
     pub can_reload: bool,
     pub auto_start: bool,
+    pub is_active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +132,107 @@ pub struct ProjectView {
     pub linked_services: Vec<ProjectServiceView>,
 }
 
+/// Installed version row inside a unified service group drawer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnifiedVersionView {
+    pub id: String,
+    pub kind: String,
+    pub type_id: String,
+    pub name: String,
+    pub version: String,
+    pub source: InstallSource,
+    pub is_active: bool,
+    pub status: String,
+    pub binary_path: String,
+    pub data_dir: String,
+    pub install_dir: String,
+    pub ports_summary: String,
+    pub pid: Option<u32>,
+    pub can_start: bool,
+    pub can_stop: bool,
+    pub can_restart: bool,
+    pub can_reload: bool,
+    pub can_force_stop: bool,
+    pub can_edit_ports: bool,
+    pub can_open_web_ui: bool,
+    pub can_remove: bool,
+    pub port1_label: String,
+    pub port1_port: u16,
+    pub port2_label: String,
+    pub port2_port: u16,
+    pub has_port2: bool,
+    pub validation_status: String,
+    pub validation_label: String,
+}
+
+/// Online-installable version row inside a unified service group drawer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnifiedAvailableVersionView {
+    pub kind: String,
+    pub type_id: String,
+    pub version: String,
+    pub size_label: String,
+    pub is_latest: bool,
+}
+
+/// Canonical service group row (merges daemons and runtimes under one name).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnifiedServiceGroupView {
+    pub group_key: String,
+    pub kind: String,
+    pub type_id: String,
+    pub display_name: String,
+    pub category: String,
+    pub meta_subtitle: String,
+    pub active_id: String,
+    pub active_version: String,
+    pub installed_count: usize,
+    pub source_summary: String,
+    pub status_label: String,
+    pub status_tone: String,
+    pub conflict_summary: String,
+    pub connection_uri: String,
+    pub web_ui_url: String,
+    pub auto_start: bool,
+    pub can_start: bool,
+    pub can_stop: bool,
+    pub can_edit_ports: bool,
+    pub port1_label: String,
+    pub port1_port: u16,
+    pub port2_label: String,
+    pub port2_port: u16,
+    pub has_port2: bool,
+    pub versions: Vec<UnifiedVersionView>,
+    pub available_versions: Vec<UnifiedAvailableVersionView>,
+}
+
+/// Grouped catalog entry for the unified "Download from Internet" tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnifiedCatalogItemView {
+    pub kind: String,
+    pub type_id: String,
+    pub display_name: String,
+    pub category: String,
+    pub filter_group: String,
+    pub versions: Vec<String>,
+    pub version_sizes: Vec<String>,
+    pub available: bool,
+    pub note: String,
+}
+
+/// Unified detected local installation for the "Load Existing (Local)" tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnifiedDetectedItemView {
+    pub kind: String,
+    pub type_id: String,
+    pub display_name: String,
+    pub version: String,
+    pub source_hint: String,
+    pub binary_path: String,
+    pub registered: bool,
+    pub action_label: String,
+}
+
 /// Immutable snapshot of the state the UI needs to render.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppState {
@@ -162,6 +264,9 @@ pub struct AppState {
     pub runtimes: Vec<RuntimeView>,
     pub detected_runtimes: Vec<DetectedRuntimeView>,
     pub runtime_managed_options: Vec<RuntimeManagedOptionView>,
+    pub unified_services: Vec<UnifiedServiceGroupView>,
+    pub unified_catalog: Vec<UnifiedCatalogItemView>,
+    pub unified_detected: Vec<UnifiedDetectedItemView>,
     pub projects: Vec<ProjectView>,
 }
 

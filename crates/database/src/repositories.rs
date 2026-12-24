@@ -102,12 +102,13 @@ struct ServiceRow {
     ports_json: String,
     status: String,
     log_dir: String,
+    is_active: bool,
     created_at: String,
     updated_at: String,
 }
 
 const SERVICE_COLUMNS: &str = "id, service_type, name, source, version, binary_path, \
-     config_path, data_dir, ports_json, status, log_dir, created_at, updated_at";
+     config_path, data_dir, ports_json, status, log_dir, is_active, created_at, updated_at";
 
 impl ServiceRow {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -123,8 +124,9 @@ impl ServiceRow {
             ports_json: row.get(8)?,
             status: row.get(9)?,
             log_dir: row.get(10)?,
-            created_at: row.get(11)?,
-            updated_at: row.get(12)?,
+            is_active: row.get::<_, i64>(11)? != 0,
+            created_at: row.get(12)?,
+            updated_at: row.get(13)?,
         })
     }
 
@@ -145,6 +147,7 @@ impl ServiceRow {
             ports,
             status,
             log_dir: self.log_dir,
+            is_active: self.is_active,
             created_at: self.created_at,
             updated_at: self.updated_at,
         })
@@ -161,8 +164,8 @@ impl<'a> ServiceRepository<'a> {
         self.conn.execute(
             "INSERT INTO service_instances (
                  id, service_type, name, source, version, binary_path, config_path,
-                 data_dir, ports_json, status, log_dir, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                 data_dir, ports_json, status, log_dir, is_active, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET
                  service_type = excluded.service_type,
                  name = excluded.name,
@@ -174,6 +177,7 @@ impl<'a> ServiceRepository<'a> {
                  ports_json = excluded.ports_json,
                  status = excluded.status,
                  log_dir = excluded.log_dir,
+                 is_active = excluded.is_active,
                  updated_at = excluded.updated_at",
             params![
                 instance.id,
@@ -187,6 +191,7 @@ impl<'a> ServiceRepository<'a> {
                 ports_json,
                 instance.status.as_str(),
                 instance.log_dir,
+                i64::from(instance.is_active),
                 instance.created_at,
                 instance.updated_at,
             ],
@@ -219,10 +224,50 @@ impl<'a> ServiceRepository<'a> {
         Ok(updated > 0)
     }
 
+    pub fn set_active(&self, id: &str) -> Result<bool, DatabaseError> {
+        let Some(target) = self.find_by_id(id)? else {
+            return Ok(false);
+        };
+        let now = now_rfc3339();
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE service_instances SET is_active = 0, updated_at = ?1 WHERE service_type = ?2",
+            params![now, target.service_type.as_str()],
+        )?;
+        tx.execute(
+            "UPDATE service_instances SET is_active = 1, updated_at = ?1 WHERE id = ?2",
+            params![now, id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn delete(&self, id: &str) -> Result<bool, DatabaseError> {
+        let existing = self.find_by_id(id)?;
         let deleted = self
             .conn
             .execute("DELETE FROM service_instances WHERE id = ?1", [id])?;
+        if deleted > 0 {
+            if let Some(removed) = existing {
+                if removed.is_active {
+                    // Promote another remaining sibling of the same service_type if any exist.
+                    let next_id: Option<String> = self
+                        .conn
+                        .query_row(
+                            "SELECT id FROM service_instances
+                             WHERE service_type = ?1
+                             ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, created_at ASC, id ASC
+                             LIMIT 1",
+                            [removed.service_type.as_str()],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    if let Some(next_id) = next_id {
+                        let _ = self.set_active(&next_id);
+                    }
+                }
+            }
+        }
         Ok(deleted > 0)
     }
 

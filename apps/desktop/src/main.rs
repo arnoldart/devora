@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,16 +8,38 @@ use std::time::Duration;
 
 use devora_config::AppConfig;
 use devora_core::{
-    AppCommand, AppCore, AppEvent, AppState, RuntimeView, ServiceView, CLOSE_TO_TRAY_SETTING_KEY,
+    AppCommand, AppCore, AppEvent, AppState, RuntimeView, ServiceView, UnifiedServiceGroupView,
+    CLOSE_TO_TRAY_SETTING_KEY,
 };
 use devora_domain::{RuntimeType, ServiceStatus, ServiceType, ValidationStatus};
 use devora_platform::paths::AppDirectories;
 use devora_ui::{
-    DetectedRow, DetectedRuntimeRow, DevoraTray, MainWindow, ManagedOption, PortRow, ProjectRow,
-    RuntimeManagedOption, RuntimeRow, ServiceRow, SLINT_VERSION,
+    DevoraTray, MainWindow, PortRow, ProjectRow, RuntimeRow, ServiceRow,
+    UnifiedAvailableVersionRow, UnifiedCatalogRow, UnifiedDetectedRow, UnifiedServiceRow,
+    UnifiedVersionRow, SLINT_VERSION,
 };
 use slint::{CloseRequestResponse, ComponentHandle};
 use tokio::sync::mpsc;
+
+struct UiFilters {
+    services_kind: String,
+    services_query: String,
+    catalog_category: String,
+    catalog_query: String,
+    catalog_version_idx: HashMap<(String, String), usize>,
+}
+
+impl Default for UiFilters {
+    fn default() -> Self {
+        Self {
+            services_kind: "all".to_string(),
+            services_query: String::new(),
+            catalog_category: "All".to_string(),
+            catalog_query: String::new(),
+            catalog_version_idx: HashMap::new(),
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 mod allocator;
@@ -32,6 +55,7 @@ struct UiHandles {
     command_tx: mpsc::UnboundedSender<AppCommand>,
     close_to_tray: Arc<AtomicBool>,
     latest_state: Arc<Mutex<Arc<AppState>>>,
+    filters: Arc<Mutex<UiFilters>>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -68,12 +92,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let latest_state = Arc::new(Mutex::new(Arc::new(initial_state)));
     let (command_tx, mut command_rx) = mpsc::unbounded_channel::<AppCommand>();
 
+    let filters = Arc::new(Mutex::new(UiFilters::default()));
     let handles = UiHandles {
         window_slot: Rc::new(RefCell::new(None)),
         window_weak: Arc::new(Mutex::new(None)),
         command_tx,
         close_to_tray,
         latest_state,
+        filters,
     };
 
     let ui = create_window(&handles)?;
@@ -113,6 +139,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tray_weak = tray.as_weak();
     let latest_state = handles.latest_state.clone();
     let close_to_tray = handles.close_to_tray.clone();
+    let filters = handles.filters.clone();
     std::thread::Builder::new()
         .name("devora-core".to_string())
         .spawn(move || {
@@ -157,7 +184,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                             }
                             _ => {}
                         }
-                        forward_event(&ui_weak, &tray_weak, &latest_state, &close_to_tray, event);
+                        forward_event(&ui_weak, &tray_weak, &latest_state, &close_to_tray, &filters, event);
                     }
                 }
             });
@@ -177,9 +204,17 @@ fn create_window(handles: &UiHandles) -> Result<MainWindow, slint::PlatformError
         .ok()
         .map(|state| Arc::clone(&state));
     if let Some(state) = state {
-        apply_state(&ui, &state);
+        if let Ok(filters_guard) = handles.filters.lock() {
+            apply_state(&ui, &state, &filters_guard);
+        }
     }
-    register_callbacks(&ui, &handles.command_tx, &handles.close_to_tray);
+    register_callbacks(
+        &ui,
+        &handles.command_tx,
+        &handles.close_to_tray,
+        &handles.latest_state,
+        &handles.filters,
+    );
 
     let slot = handles.window_slot.clone();
     let close_to_tray = handles.close_to_tray.clone();
@@ -215,6 +250,8 @@ fn register_callbacks(
     ui: &MainWindow,
     command_tx: &mpsc::UnboundedSender<AppCommand>,
     close_to_tray: &Arc<AtomicBool>,
+    latest_state: &Arc<Mutex<Arc<AppState>>>,
+    filters: &Arc<Mutex<UiFilters>>,
 ) {
     let command_tx = command_tx.clone();
     let send = move |command: AppCommand| {
@@ -231,28 +268,146 @@ fn register_callbacks(
     }
     {
         let send = send.clone();
-        ui.on_scan_services(move || send(AppCommand::ScanServices));
+        ui.on_scan_all(move || send(AppCommand::ScanAll));
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let latest_state = latest_state.clone();
+        let filters = filters.clone();
+        ui.on_services_filter_changed(move |kind| {
+            if let Ok(mut guard) = filters.lock() {
+                guard.services_kind = kind.to_string();
+                if let Some(ui) = ui_weak.upgrade() {
+                    if let Ok(state) = latest_state.lock() {
+                        apply_unified_services(&ui, &state, &guard);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let latest_state = latest_state.clone();
+        let filters = filters.clone();
+        ui.on_services_search_changed(move |query| {
+            if let Ok(mut guard) = filters.lock() {
+                guard.services_query = query.to_string();
+                if let Some(ui) = ui_weak.upgrade() {
+                    if let Ok(state) = latest_state.lock() {
+                        apply_unified_services(&ui, &state, &guard);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let latest_state = latest_state.clone();
+        let filters = filters.clone();
+        ui.on_catalog_category_changed(move |category| {
+            if let Ok(mut guard) = filters.lock() {
+                guard.catalog_category = category.to_string();
+                if let Some(ui) = ui_weak.upgrade() {
+                    if let Ok(state) = latest_state.lock() {
+                        apply_unified_catalog(&ui, &state, &guard);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let latest_state = latest_state.clone();
+        let filters = filters.clone();
+        ui.on_catalog_search_changed(move |query| {
+            if let Ok(mut guard) = filters.lock() {
+                guard.catalog_query = query.to_string();
+                if let Some(ui) = ui_weak.upgrade() {
+                    if let Ok(state) = latest_state.lock() {
+                        apply_unified_catalog(&ui, &state, &guard);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let latest_state = latest_state.clone();
+        let filters = filters.clone();
+        ui.on_select_catalog_version(move |kind, type_id, idx| {
+            if idx >= 0 {
+                if let Ok(mut guard) = filters.lock() {
+                    guard
+                        .catalog_version_idx
+                        .insert((kind.to_string(), type_id.to_string()), idx as usize);
+                    if let Some(ui) = ui_weak.upgrade() {
+                        if let Ok(state) = latest_state.lock() {
+                            apply_unified_catalog(&ui, &state, &guard);
+                        }
+                    }
+                }
+            }
+        });
     }
     {
         let send = send.clone();
-        ui.on_register_service(move |service_type, binary_path| {
-            if let Some(service_type) = ServiceType::parse(&service_type) {
-                send(AppCommand::RegisterDetectedService {
-                    service_type,
-                    binary_path: binary_path.to_string(),
+        ui.on_install_unified_item(move |kind, type_id, version| {
+            if kind == "daemon" {
+                if let Some(service_type) = ServiceType::parse(&type_id) {
+                    send(AppCommand::InstallManagedService {
+                        service_type,
+                        version: version.to_string(),
+                    });
+                }
+            } else if kind == "runtime" {
+                if let Some(runtime_type) = RuntimeType::parse(&type_id) {
+                    send(AppCommand::InstallManagedRuntime {
+                        runtime_type,
+                        version: version.to_string(),
+                    });
+                }
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_load_detected_item(move |kind, type_id, binary_path| {
+            if kind == "daemon" {
+                if let Some(service_type) = ServiceType::parse(&type_id) {
+                    send(AppCommand::RegisterDetectedService {
+                        service_type,
+                        binary_path: binary_path.to_string(),
+                    });
+                }
+            } else if kind == "runtime" {
+                if let Some(runtime_type) = RuntimeType::parse(&type_id) {
+                    send(AppCommand::RegisterDetectedRuntime {
+                        runtime_type,
+                        executable_path: binary_path.to_string(),
+                    });
+                }
+            }
+        });
+    }
+    {
+        let send = send.clone();
+        ui.on_browse_local_binary(move |kind, type_id| {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Select Service or Runtime Binary")
+                .pick_file()
+            {
+                send(AppCommand::RegisterCustomBinary {
+                    kind: kind.to_string(),
+                    type_id: type_id.to_string(),
+                    binary_path: path.to_string_lossy().to_string(),
                 });
             }
         });
     }
     {
         let send = send.clone();
-        ui.on_install_managed(move |service_type, version| {
-            if let Some(service_type) = ServiceType::parse(&service_type) {
-                send(AppCommand::InstallManagedService {
-                    service_type,
-                    version: version.to_string(),
-                });
-            }
+        ui.on_set_active_service_version(move |id| {
+            send(AppCommand::SetActiveServiceVersion { id: id.to_string() });
         });
     }
     {
@@ -364,32 +519,6 @@ fn register_callbacks(
         let send = send.clone();
         ui.on_reload_service(move |id| {
             send(AppCommand::ReloadService { id: id.to_string() });
-        });
-    }
-    {
-        let send = send.clone();
-        ui.on_scan_runtimes(move || send(AppCommand::ScanRuntimes));
-    }
-    {
-        let send = send.clone();
-        ui.on_register_runtime(move |runtime_type, executable_path| {
-            if let Some(runtime_type) = RuntimeType::parse(&runtime_type) {
-                send(AppCommand::RegisterDetectedRuntime {
-                    runtime_type,
-                    executable_path: executable_path.to_string(),
-                });
-            }
-        });
-    }
-    {
-        let send = send.clone();
-        ui.on_install_runtime(move |runtime_type, version| {
-            if let Some(runtime_type) = RuntimeType::parse(&runtime_type) {
-                send(AppCommand::InstallManagedRuntime {
-                    runtime_type,
-                    version: version.to_string(),
-                });
-            }
         });
     }
     {
@@ -609,6 +738,7 @@ fn forward_event(
     tray_weak: &slint::Weak<DevoraTray>,
     latest_state: &Arc<Mutex<Arc<AppState>>>,
     close_to_tray: &Arc<AtomicBool>,
+    filters: &Arc<Mutex<UiFilters>>,
     event: AppEvent,
 ) {
     match event {
@@ -628,8 +758,11 @@ fn forward_event(
                     tray.set_status_text(status_text.into());
                 }
             });
+            let filters = filters.clone();
             with_window(window_weak, move |ui| {
-                apply_state(ui, &state);
+                if let Ok(guard) = filters.lock() {
+                    apply_state(ui, &state, &guard);
+                }
             });
         }
         AppEvent::ErrorOccurred { message } => {
@@ -749,7 +882,7 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn apply_state(ui: &MainWindow, state: &AppState) {
+fn apply_state(ui: &MainWindow, state: &AppState, filters: &UiFilters) {
     ui.set_os_name(state.platform.os.as_str().into());
     ui.set_os_version(state.platform.os_version.as_str().into());
     ui.set_arch(state.platform.arch.as_str().into());
@@ -775,37 +908,24 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
     let services: Vec<ServiceRow> = state.services.iter().map(service_row).collect();
     ui.set_services(slint::ModelRc::new(slint::VecModel::from(services)));
 
-    let detected: Vec<DetectedRow> = state
-        .detected_services
-        .iter()
-        .map(|detected| DetectedRow {
-            service_type: detected.service_type.as_str().into(),
-            name: detected.name.as_str().into(),
-            version: detected.version.as_str().into(),
-            binary_path: detected.binary_path.as_str().into(),
-            source_hint: detected.source_hint.as_str().into(),
-            registered: detected.registered,
-        })
-        .collect();
-    ui.set_detected_services(slint::ModelRc::new(slint::VecModel::from(detected)));
+    apply_unified_services(ui, state, filters);
+    apply_unified_catalog(ui, state, filters);
 
-    let managed: Vec<ManagedOption> = state
-        .managed_options
+    let unified_detected: Vec<UnifiedDetectedRow> = state
+        .unified_detected
         .iter()
-        .map(|option| ManagedOption {
-            service_type: option.service_type.as_str().into(),
-            name: option.name.as_str().into(),
-            version: option.version.as_str().into(),
-            size_label: option
-                .size_bytes
-                .map(format_bytes)
-                .unwrap_or_default()
-                .into(),
-            available: option.available,
-            note: option.note.as_str().into(),
+        .map(|item| UnifiedDetectedRow {
+            kind: item.kind.as_str().into(),
+            type_id: item.type_id.as_str().into(),
+            display_name: item.display_name.as_str().into(),
+            version: item.version.as_str().into(),
+            source_hint: item.source_hint.as_str().into(),
+            binary_path: item.binary_path.as_str().into(),
+            registered: item.registered,
+            action_label: item.action_label.as_str().into(),
         })
         .collect();
-    ui.set_managed_options(slint::ModelRc::new(slint::VecModel::from(managed)));
+    ui.set_unified_detected(slint::ModelRc::new(slint::VecModel::from(unified_detected)));
 
     let ports: Vec<PortRow> = state
         .port_rows
@@ -825,42 +945,6 @@ fn apply_state(ui: &MainWindow, state: &AppState) {
 
     let runtimes: Vec<RuntimeRow> = state.runtimes.iter().map(runtime_row).collect();
     ui.set_runtimes(slint::ModelRc::new(slint::VecModel::from(runtimes)));
-
-    let detected_runtimes: Vec<DetectedRuntimeRow> = state
-        .detected_runtimes
-        .iter()
-        .map(|detected| DetectedRuntimeRow {
-            runtime_type: detected.runtime_type.as_str().into(),
-            name: detected.name.as_str().into(),
-            version: detected.version.as_str().into(),
-            executable_path: detected.executable_path.as_str().into(),
-            install_dir: detected.install_dir.as_str().into(),
-            source_hint: detected.source_hint.as_str().into(),
-            available_binaries: detected.available_binaries.as_str().into(),
-            registered: detected.registered,
-        })
-        .collect();
-    ui.set_detected_runtimes(slint::ModelRc::new(slint::VecModel::from(
-        detected_runtimes,
-    )));
-
-    let runtime_managed: Vec<RuntimeManagedOption> = state
-        .runtime_managed_options
-        .iter()
-        .map(|option| RuntimeManagedOption {
-            runtime_type: option.runtime_type.as_str().into(),
-            name: option.name.as_str().into(),
-            version: option.version.as_str().into(),
-            size_label: option
-                .size_bytes
-                .map(format_bytes)
-                .unwrap_or_default()
-                .into(),
-            available: option.available,
-            note: option.note.as_str().into(),
-        })
-        .collect();
-    ui.set_runtime_managed(slint::ModelRc::new(slint::VecModel::from(runtime_managed)));
     ui.set_external_editor(state.external_editor.as_str().into());
     ui.set_close_to_tray(state.close_to_tray);
     ui.set_hosts_file(state.hosts_file.as_str().into());
@@ -981,4 +1065,159 @@ fn service_row(service: &ServiceView) -> ServiceRow {
         can_reload: service.can_reload,
         auto_start: service.auto_start,
     }
+}
+
+fn apply_unified_services(ui: &MainWindow, state: &AppState, filters: &UiFilters) {
+    let query = filters.services_query.trim().to_ascii_lowercase();
+    let total_count = state.unified_services.len() as i32;
+    let daemon_count = state
+        .unified_services
+        .iter()
+        .filter(|g| g.kind == "daemon")
+        .count() as i32;
+    let runtime_count = state
+        .unified_services
+        .iter()
+        .filter(|g| g.kind == "runtime")
+        .count() as i32;
+
+    ui.set_unified_total_count(total_count);
+    ui.set_unified_daemon_count(daemon_count);
+    ui.set_unified_runtime_count(runtime_count);
+
+    let rows: Vec<UnifiedServiceRow> = state
+        .unified_services
+        .iter()
+        .filter(|g| filters.services_kind == "all" || g.kind == filters.services_kind)
+        .filter(|g| {
+            query.is_empty()
+                || g.display_name.to_ascii_lowercase().contains(&query)
+                || g.category.to_ascii_lowercase().contains(&query)
+                || g.active_version.to_ascii_lowercase().contains(&query)
+        })
+        .map(unified_service_row)
+        .collect();
+    ui.set_unified_services(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
+fn unified_service_row(group: &UnifiedServiceGroupView) -> UnifiedServiceRow {
+    let versions: Vec<UnifiedVersionRow> = group
+        .versions
+        .iter()
+        .map(|v| UnifiedVersionRow {
+            id: v.id.as_str().into(),
+            kind: v.kind.as_str().into(),
+            type_id: v.type_id.as_str().into(),
+            name: v.name.as_str().into(),
+            version: v.version.as_str().into(),
+            source: v.source.as_str().into(),
+            is_active: v.is_active,
+            status: v.status.as_str().into(),
+            binary_path: v.binary_path.as_str().into(),
+            data_dir: v.data_dir.as_str().into(),
+            install_dir: v.install_dir.as_str().into(),
+            ports_summary: v.ports_summary.as_str().into(),
+            pid: v.pid.unwrap_or(0) as i32,
+            can_start: v.can_start,
+            can_stop: v.can_stop,
+            can_restart: v.can_restart,
+            can_reload: v.can_reload,
+            can_force_stop: v.can_force_stop,
+            can_edit_ports: v.can_edit_ports,
+            can_open_web_ui: v.can_open_web_ui,
+            can_remove: v.can_remove,
+            port1_label: v.port1_label.as_str().into(),
+            port1_port: v.port1_port as i32,
+            port2_label: v.port2_label.as_str().into(),
+            port2_port: v.port2_port as i32,
+            has_port2: v.has_port2,
+            validation_status: v.validation_status.as_str().into(),
+            validation_label: v.validation_label.as_str().into(),
+        })
+        .collect();
+
+    let available_versions: Vec<UnifiedAvailableVersionRow> = group
+        .available_versions
+        .iter()
+        .map(|a| UnifiedAvailableVersionRow {
+            kind: a.kind.as_str().into(),
+            type_id: a.type_id.as_str().into(),
+            version: a.version.as_str().into(),
+            size_label: a.size_label.as_str().into(),
+            is_latest: a.is_latest,
+        })
+        .collect();
+
+    UnifiedServiceRow {
+        group_key: group.group_key.as_str().into(),
+        kind: group.kind.as_str().into(),
+        type_id: group.type_id.as_str().into(),
+        display_name: group.display_name.as_str().into(),
+        category: group.category.as_str().into(),
+        meta_subtitle: group.meta_subtitle.as_str().into(),
+        active_id: group.active_id.as_str().into(),
+        active_version: group.active_version.as_str().into(),
+        installed_count: group.installed_count as i32,
+        source_summary: group.source_summary.as_str().into(),
+        status_label: group.status_label.as_str().into(),
+        status_tone: group.status_tone.as_str().into(),
+        conflict_summary: group.conflict_summary.as_str().into(),
+        connection_uri: group.connection_uri.as_str().into(),
+        web_ui_url: group.web_ui_url.as_str().into(),
+        auto_start: group.auto_start,
+        can_start: group.can_start,
+        can_stop: group.can_stop,
+        can_edit_ports: group.can_edit_ports,
+        port1_label: group.port1_label.as_str().into(),
+        port1_port: group.port1_port as i32,
+        port2_label: group.port2_label.as_str().into(),
+        port2_port: group.port2_port as i32,
+        has_port2: group.has_port2,
+        versions: slint::ModelRc::new(slint::VecModel::from(versions)),
+        available_versions: slint::ModelRc::new(slint::VecModel::from(available_versions)),
+    }
+}
+
+fn apply_unified_catalog(ui: &MainWindow, state: &AppState, filters: &UiFilters) {
+    let query = filters.catalog_query.trim().to_ascii_lowercase();
+    let rows: Vec<UnifiedCatalogRow> = state
+        .unified_catalog
+        .iter()
+        .filter(|item| {
+            filters.catalog_category == "All" || item.filter_group == filters.catalog_category
+        })
+        .filter(|item| {
+            query.is_empty()
+                || item.display_name.to_ascii_lowercase().contains(&query)
+                || item.category.to_ascii_lowercase().contains(&query)
+        })
+        .map(|item| {
+            let idx = filters
+                .catalog_version_idx
+                .get(&(item.kind.clone(), item.type_id.clone()))
+                .copied()
+                .unwrap_or(0)
+                .min(item.versions.len().saturating_sub(1));
+            let selected_version = item.versions.get(idx).cloned().unwrap_or_default();
+            let selected_size = item.version_sizes.get(idx).cloned().unwrap_or_default();
+            let versions: Vec<slint::SharedString> = item
+                .versions
+                .iter()
+                .map(|v| slint::SharedString::from(v.as_str()))
+                .collect();
+            UnifiedCatalogRow {
+                kind: item.kind.as_str().into(),
+                type_id: item.type_id.as_str().into(),
+                display_name: item.display_name.as_str().into(),
+                category: item.category.as_str().into(),
+                filter_group: item.filter_group.as_str().into(),
+                versions: slint::ModelRc::new(slint::VecModel::from(versions)),
+                selected_version: selected_version.into(),
+                selected_size: selected_size.into(),
+                available: item.available,
+                note: item.note.as_str().into(),
+            }
+        })
+        .collect();
+    ui.set_unified_catalog(slint::ModelRc::new(slint::VecModel::from(rows)));
 }

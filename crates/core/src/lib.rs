@@ -14,7 +14,8 @@ pub use error::CoreError;
 pub use event::{
     AppEvent, AppState, DetectedRuntimeView, DetectedServiceView, ManagedOptionView, PortRowView,
     ProjectRuntimeView, ProjectServiceView, ProjectView, RuntimeManagedOptionView, RuntimeView,
-    ServiceView,
+    ServiceView, UnifiedAvailableVersionView, UnifiedCatalogItemView, UnifiedDetectedItemView,
+    UnifiedServiceGroupView, UnifiedVersionView,
 };
 pub use export::{
     export_config_json, format_hosts_preview, import_settings_json, ExportedConfig, ExportedProject,

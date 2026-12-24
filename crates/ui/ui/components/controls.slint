@@ -118,7 +118,122 @@ export component TabButton inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            fs.focus();
+            root.clicked();
+        }
+    }
+}
+
+// Clean segmented tab control item (designed to sit inside a Theme.surface-muted track).
+export component SegmentedTab inherits Rectangle {
+    in property <string> text;
+    in property <int> count: -1;
+    in property <bool> active: false;
+    in property <bool> accent-active: false;
+    callback clicked();
+
+    height: 30px;
+    border-radius: Theme.radius-sm;
+    border-width: fs.has-focus ? 2px : (root.active ? 1px : 0px);
+    border-color: fs.has-focus ? Theme.focus-ring : Theme.border;
+    background: root.active ? Theme.surface
+        : (ta.pressed ? Theme.neutral-soft
+        : (ta.has-hover ? Theme.neutral-soft.with-alpha(0.6) : transparent));
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-checked: root.active;
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.text;
+            font-size: Theme.font-sm;
+            font-weight: root.active ? 600 : 500;
+            color: root.active
+                ? (root.accent-active ? Theme.accent : Theme.text)
+                : Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        if root.count >= 0 : Text {
+            text: root.count;
+            font-size: Theme.font-xs;
+            font-family: "monospace";
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.accent : Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Secondary category filter pill (soft tint when active, neutral surface-muted when inactive).
+export component FilterPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 28px;
+    border-radius: 14px;
+    border-width: fs.has-focus ? 2px : (root.active ? 1px : 0px);
+    border-color: fs.has-focus ? Theme.focus-ring : Theme.accent.with-alpha(0.3);
+    background: root.active ? Theme.accent-soft
+        : (ta.pressed ? Theme.neutral-soft
+        : (ta.has-hover ? Theme.neutral-soft : Theme.surface-muted));
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-checked: root.active;
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.text;
+            font-size: Theme.font-xs;
+            font-weight: root.active ? 600 : 500;
+            color: root.active ? Theme.accent : Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
             root.clicked();
         }
     }

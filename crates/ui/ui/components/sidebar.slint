@@ -121,28 +121,22 @@ export component Sidebar inherits Rectangle {
             clicked => { root.navigate(1); }
         }
         SidebarItem {
-            label: "Runtimes";
-            icon: @image-url("../../../../assets/icons/runtimes.svg");
+            label: "Projects";
+            icon: @image-url("../../../../assets/icons/projects.svg");
             active: root.current-page == 2;
             clicked => { root.navigate(2); }
         }
         SidebarItem {
-            label: "Projects";
-            icon: @image-url("../../../../assets/icons/projects.svg");
+            label: "Ports";
+            icon: @image-url("../../../../assets/icons/ports.svg");
             active: root.current-page == 3;
             clicked => { root.navigate(3); }
         }
         SidebarItem {
-            label: "Ports";
-            icon: @image-url("../../../../assets/icons/ports.svg");
-            active: root.current-page == 4;
-            clicked => { root.navigate(4); }
-        }
-        SidebarItem {
             label: "Settings";
             icon: @image-url("../../../../assets/icons/settings.svg");
-            active: root.current-page == 5;
-            clicked => { root.navigate(5); }
+            active: root.current-page == 4;
+            clicked => { root.navigate(4); }
         }
 
         Rectangle {

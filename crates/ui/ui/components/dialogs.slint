@@ -1,14 +1,16 @@
 import { Theme } from "../theme.slint";
-import { DangerButton, TabButton } from "controls.slint";
+import { DangerButton, FilterPill, SegmentedTab } from "controls.slint";
 import { InlineStatusBadge } from "status_badge.slint";
-import { DetectedRow, DetectedRuntimeRow, ManagedOption, RuntimeManagedOption } from "../models.slint";
-import { Button, CheckBox, ScrollView, SpinBox } from "std-widgets.slint";
+import { UnifiedCatalogRow, UnifiedDetectedRow } from "../models.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, SpinBox } from "std-widgets.slint";
 
 export component AddServiceDialog {
     in property <length> available-width: 960px;
     in property <length> available-height: 640px;
-    in property <[DetectedRow]> detected;
-    in property <[ManagedOption]> managed;
+    in property <[UnifiedCatalogRow]> catalog;
+    in property <[UnifiedDetectedRow]> detected;
+    in-out property <int> initial-tab: 0;
+    in-out property <string> catalog-search: "";
     in property <bool> downloading: false;
     in property <string> progress-label: "";
     in property <float> progress-fraction: 0.0;
@@ -16,15 +18,20 @@ export component AddServiceDialog {
 
     callback close();
     callback scan();
-    callback register(string, string);
-    callback install(string, string);
+    callback browse-binary();
+    callback catalog-category-changed(string);
+    callback catalog-search-changed(string);
+    callback select-catalog-version(string, string, int);
+    callback install(string, string, string);
+    callback load-detected(string, string, string);
     callback cancel-install();
     callback copy-text(string, string);
 
-    private property <int> tab: 0;
+    // "All" | "Databases" | "Web Servers" | "Runtimes" | "Tools"
+    private property <string> active-category: "All";
 
-    width: Math.min(720px, root.available-width - 48px);
-    height: Math.min(540px, root.available-height - 48px);
+    width: Math.min(780px, root.available-width - 48px);
+    height: Math.min(600px, root.available-height - 48px);
 
     Rectangle {
         background: Theme.surface;
@@ -34,19 +41,29 @@ export component AddServiceDialog {
 
         VerticalLayout {
             padding: 20px;
-            spacing: 12px;
+            spacing: 14px;
 
+            // Dialog header
             HorizontalLayout {
-                spacing: 8px;
+                spacing: 12px;
                 cross-axis-alignment: center;
 
-                Text {
-                    text: "Add / Detect Service";
-                    font-size: Theme.font-xl;
-                    font-weight: 700;
-                    color: Theme.text;
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    vertical-alignment: center;
+                    spacing: 2px;
+
+                    Text {
+                        text: "Add Service";
+                        font-size: Theme.font-xl;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Download a managed release or load an existing local installation. Versions group under one service name.";
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
                 }
                 Button {
                     text: "Close";
@@ -55,24 +72,39 @@ export component AddServiceDialog {
                 }
             }
 
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                cross-axis-alignment: center;
+            // Source tabs (full-width segmented control matching devora.fig)
+            Rectangle {
+                background: Theme.surface-muted;
+                border-radius: Theme.radius;
                 vertical-stretch: 0;
 
-                TabButton {
-                    text: "Detect Installed";
-                    active: root.tab == 0;
-                    clicked => { root.tab = 0; root.scan(); }
-                }
-                TabButton {
-                    text: "Install Managed";
-                    active: root.tab == 1;
-                    clicked => { root.tab = 1; }
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 4px;
+
+                    SegmentedTab {
+                        horizontal-stretch: 1;
+                        height: 34px;
+                        text: "Download from Internet";
+                        active: root.initial-tab == 0;
+                        accent-active: true;
+                        clicked => { root.initial-tab = 0; }
+                    }
+                    SegmentedTab {
+                        horizontal-stretch: 1;
+                        height: 34px;
+                        text: "Load Existing (Local)";
+                        active: root.initial-tab == 1;
+                        accent-active: true;
+                        clicked => {
+                            root.initial-tab = 1;
+                            root.scan();
+                        }
+                    }
                 }
             }
 
+            // Active download progress banner
             if root.downloading : Rectangle {
                 background: Theme.accent-soft;
                 border-radius: Theme.radius-sm;
@@ -81,11 +113,22 @@ export component AddServiceDialog {
                     padding: 12px;
                     spacing: 8px;
 
-                    Text {
-                        text: root.progress-label;
-                        font-size: Theme.font-sm;
-                        font-weight: 600;
-                        color: Theme.text;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.progress-label;
+                            font-size: Theme.font-sm;
+                            font-weight: 600;
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: "Cancel Download";
+                            clicked => { root.cancel-install(); }
+                        }
                     }
                     Rectangle {
                         height: 8px;
@@ -101,111 +144,188 @@ export component AddServiceDialog {
                             border-radius: 4px;
                         }
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        cross-axis-alignment: center;
-
-                        Text {
-                            text: root.progress-detail;
-                            font-size: Theme.font-xs;
-                            color: Theme.text-muted;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        Button {
-                            text: "Cancel Download";
-                            clicked => { root.cancel-install(); }
-                        }
+                    Text {
+                        text: root.progress-detail;
+                        font-size: Theme.font-xs;
+                        font-family: "monospace";
+                        color: Theme.text-muted;
                     }
                 }
             }
 
-            if root.tab == 0 : VerticalLayout {
-                spacing: 8px;
-                horizontal-stretch: 1;
+            // Tab 0: Download from Internet
+            if root.initial-tab == 0 : VerticalLayout {
                 vertical-stretch: 1;
+                spacing: 10px;
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: 12px;
                     cross-axis-alignment: center;
 
-                    Text {
-                        text: "Installed services detected on this machine (read-only scan).";
-                        font-size: Theme.font-xs;
-                        color: Theme.text-muted;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                        vertical-alignment: center;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        FilterPill {
+                            text: "All";
+                            active: root.active-category == "All";
+                            clicked => {
+                                root.active-category = "All";
+                                root.catalog-category-changed("All");
+                            }
+                        }
+                        FilterPill {
+                            text: "Databases";
+                            active: root.active-category == "Databases";
+                            clicked => {
+                                root.active-category = "Databases";
+                                root.catalog-category-changed("Databases");
+                            }
+                        }
+                        FilterPill {
+                            text: "Web Servers";
+                            active: root.active-category == "Web Servers";
+                            clicked => {
+                                root.active-category = "Web Servers";
+                                root.catalog-category-changed("Web Servers");
+                            }
+                        }
+                        FilterPill {
+                            text: "Runtimes";
+                            active: root.active-category == "Runtimes";
+                            clicked => {
+                                root.active-category = "Runtimes";
+                                root.catalog-category-changed("Runtimes");
+                            }
+                        }
                     }
-                    Button {
-                        text: "Scan Again";
-                        enabled: !root.downloading;
-                        clicked => { root.scan(); }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+                    }
+
+                    LineEdit {
+                        width: 210px;
+                        placeholder-text: "Search catalog…";
+                        text <=> root.catalog-search;
+                        edited(text) => { root.catalog-search-changed(text); }
                     }
                 }
 
-                sv-detected := ScrollView {
+                cat-sv := ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {
-                        width: sv-detected.visible-width;
-                        alignment: start;
+                        width: cat-sv.visible-width;
                         spacing: 8px;
+                        alignment: start;
 
-                        if root.detected.length == 0 : Text {
-                            text: "No Mailpit, PostgreSQL, Nginx, MySQL, MariaDB, Redis, Apache, or Memcached installation found in PATH or common locations.";
-                            font-size: Theme.font-sm;
-                            color: Theme.text-muted;
-                            wrap: word-wrap;
-                        }
-
-                        for item in root.detected : Rectangle {
+                        if root.catalog.length == 0 : Rectangle {
                             background: Theme.surface-muted;
                             border-radius: Theme.radius-sm;
 
                             HorizontalLayout {
-                                padding: 12px;
-                                spacing: 10px;
+                                padding: 16px;
+                                alignment: center;
+
+                                Text {
+                                    text: "No services match this category or search.";
+                                    font-size: Theme.font-sm;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                        }
+
+                        for item in root.catalog : Rectangle {
+                            background: Theme.surface;
+                            border-radius: Theme.radius-sm;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 14px;
                                 cross-axis-alignment: center;
 
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 4px;
 
-                                    Text {
-                                        text: item.name + " · " + item.source-hint;
-                                        font-size: Theme.font-base;
-                                        font-weight: 600;
-                                        color: Theme.text;
-                                    }
                                     HorizontalLayout {
                                         spacing: 8px;
+                                        alignment: start;
                                         cross-axis-alignment: center;
 
                                         Text {
-                                            text: item.binary-path;
-                                            font-size: Theme.font-xs;
-                                            color: Theme.text-muted;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                            vertical-alignment: center;
+                                            text: item.display-name;
+                                            font-size: Theme.font-base;
+                                            font-weight: 600;
+                                            color: Theme.text;
                                         }
-                                        Button {
-                                            text: "Copy";
-                                            accessible-label: "Copy binary path for " + item.name;
-                                            min-height: 24px;
-                                            clicked => { root.copy-text("Binary path", item.binary-path); }
+                                        Rectangle {
+                                            height: 20px;
+                                            border-radius: Theme.radius-pill;
+                                            background: Theme.neutral-soft;
+
+                                            HorizontalLayout {
+                                                padding-left: 7px;
+                                                padding-right: 7px;
+                                                alignment: center;
+
+                                                Text {
+                                                    text: item.category;
+                                                    font-size: Theme.font-xs;
+                                                    color: Theme.text-muted;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if item.note != "" : Text {
+                                        text: item.note;
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                if item.available : HorizontalLayout {
+                                    horizontal-stretch: 0;
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+
+                                    ComboBox {
+                                        width: 122px;
+                                        model: item.versions;
+                                        current-value: item.selected-version;
+                                        enabled: !root.downloading;
+                                        selected => {
+                                            root.select-catalog-version(item.kind, item.type-id, self.current-index);
+                                        }
+                                    }
+                                    if item.selected-size != "" : Text {
+                                        text: item.selected-size;
+                                        width: 58px;
+                                        font-size: Theme.font-xs;
+                                        font-family: "monospace";
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                    Button {
+                                        width: 88px;
+                                        horizontal-stretch: 0;
+                                        text: "Install";
+                                        enabled: !root.downloading;
+                                        clicked => {
+                                            root.install(item.kind, item.type-id, item.selected-version);
                                         }
                                     }
                                 }
-                                if item.registered : InlineStatusBadge {
-                                    label: "Registered";
-                                    tone: "success";
-                                }
-                                if !item.registered : Button {
-                                    text: "Register";
-                                    enabled: !root.downloading;
-                                    clicked => { root.register(item.service-type, item.binary-path); }
+                                if !item.available : InlineStatusBadge {
+                                    label: "Local only";
+                                    tone: "neutral";
                                 }
                             }
                         }
@@ -213,73 +333,140 @@ export component AddServiceDialog {
                 }
             }
 
-            if root.tab == 1 : VerticalLayout {
-                spacing: 8px;
-                horizontal-stretch: 1;
+            // Tab 1: Load Existing (Local)
+            if root.initial-tab == 1 : VerticalLayout {
                 vertical-stretch: 1;
+                spacing: 10px;
 
-                Text {
-                    text: "Managed versions are downloaded over HTTPS, verified with SHA-256, and extracted safely into Devora's services directory. Services without an official portable archive for your platform are shown as not available.";
-                    font-size: Theme.font-xs;
-                    color: Theme.text-muted;
-                    wrap: word-wrap;
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Detected on this machine (" + root.detected.length + ")";
+                        font-size: Theme.font-sm;
+                        font-weight: 600;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "Scan Machine";
+                        enabled: !root.downloading;
+                        clicked => { root.scan(); }
+                    }
+                    Button {
+                        text: "Browse Binary…";
+                        primary: true;
+                        enabled: !root.downloading;
+                        clicked => { root.browse-binary(); }
+                    }
                 }
 
-                sv-managed := ScrollView {
+                det-sv := ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {
-                        width: sv-managed.visible-width;
-                        alignment: start;
+                        width: det-sv.visible-width;
                         spacing: 8px;
+                        alignment: start;
 
-                        for option in root.managed : Rectangle {
-                            background: Theme.surface-muted;
+                        if root.detected.length == 0 : Text {
+                            text: "No local service or runtime binaries were detected automatically. Use \"Browse Binary…\" to load one manually.";
+                            font-size: Theme.font-sm;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+
+                        for item in root.detected : Rectangle {
+                            background: Theme.surface;
                             border-radius: Theme.radius-sm;
+                            border-width: 1px;
+                            border-color: Theme.border;
 
-                            VerticalLayout {
+                            HorizontalLayout {
                                 padding: 12px;
-                                spacing: 4px;
+                                spacing: 12px;
+                                cross-axis-alignment: center;
 
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    cross-axis-alignment: center;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 3px;
 
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 2px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        cross-axis-alignment: center;
 
                                         Text {
-                                            text: option.available ? option.name + " " + option.version : option.name;
+                                            text: item.display-name;
                                             font-size: Theme.font-base;
                                             font-weight: 600;
                                             color: Theme.text;
                                         }
-                                        if option.available : Text {
-                                            text: "Archive size: " + option.size-label;
+                                        Rectangle {
+                                            height: 20px;
+                                            border-radius: Theme.radius-sm;
+                                            background: Theme.accent-soft;
+
+                                            HorizontalLayout {
+                                                padding-left: 7px;
+                                                padding-right: 7px;
+                                                alignment: center;
+
+                                                Text {
+                                                    text: "v" + item.version;
+                                                    font-size: Theme.font-xs;
+                                                    font-weight: 600;
+                                                    font-family: "monospace";
+                                                    color: Theme.accent;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            text: "· " + item.source-hint;
                                             font-size: Theme.font-xs;
                                             color: Theme.text-muted;
                                         }
                                     }
-                                    if option.available : Button {
-                                        text: "Install";
-                                        enabled: !root.downloading;
-                                        clicked => { root.install(option.service-type, option.version); }
-                                    }
-                                    if !option.available : Text {
-                                        text: "Not available";
+                                    Text {
+                                        text: item.binary-path;
                                         font-size: Theme.font-xs;
+                                        font-family: "monospace";
                                         color: Theme.text-muted;
-                                        vertical-alignment: center;
+                                        overflow: elide;
                                     }
                                 }
-                                if option.note != "" : Text {
-                                    text: option.note;
-                                    font-size: Theme.font-xs;
-                                    color: Theme.text-muted;
-                                    wrap: word-wrap;
+
+                                if item.registered : InlineStatusBadge {
+                                    label: "Loaded";
+                                    tone: "success";
+                                }
+                                if !item.registered : Button {
+                                    text: item.action-label;
+                                    enabled: !root.downloading;
+                                    clicked => {
+                                        root.load-detected(item.kind, item.type-id, item.binary-path);
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    background: Theme.surface-muted;
+                    border-radius: Theme.radius-sm;
+
+                    HorizontalLayout {
+                        padding: 10px;
+
+                        Text {
+                            text: "Loading an existing installation registers its binary under the service name without modifying your system PATH or existing data directory.";
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
                         }
                     }
                 }
@@ -667,296 +854,6 @@ export component ConfirmActionDialog {
                 DangerButton {
                     text: root.confirm-label;
                     clicked => { root.confirm(); }
-                }
-            }
-        }
-    }
-}
-
-export component AddRuntimeDialog {
-    in property <length> available-width: 960px;
-    in property <length> available-height: 640px;
-    in property <[DetectedRuntimeRow]> detected;
-    in property <[RuntimeManagedOption]> managed;
-    in property <bool> downloading: false;
-    in property <string> progress-label: "";
-    in property <float> progress-fraction: 0.0;
-    in property <string> progress-detail: "";
-
-    callback close();
-    callback scan();
-    callback register(string, string);
-    callback install(string, string);
-    callback cancel-install();
-    callback copy-text(string, string);
-
-    private property <int> tab: 0;
-
-    width: Math.min(760px, root.available-width - 48px);
-    height: Math.min(540px, root.available-height - 48px);
-
-    Rectangle {
-        background: Theme.surface;
-        border-radius: Theme.radius;
-        border-width: 1px;
-        border-color: Theme.border;
-
-        VerticalLayout {
-            padding: 20px;
-            spacing: 12px;
-
-            HorizontalLayout {
-                spacing: 8px;
-                cross-axis-alignment: center;
-
-                Text {
-                    text: "Add / Detect Runtime";
-                    font-size: Theme.font-xl;
-                    font-weight: 700;
-                    color: Theme.text;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                }
-                Button {
-                    text: "Close";
-                    enabled: !root.downloading;
-                    clicked => { root.close(); }
-                }
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                cross-axis-alignment: center;
-                vertical-stretch: 0;
-
-                TabButton {
-                    text: "Detect Installed";
-                    active: root.tab == 0;
-                    clicked => { root.tab = 0; root.scan(); }
-                }
-                TabButton {
-                    text: "Install Managed";
-                    active: root.tab == 1;
-                    clicked => { root.tab = 1; }
-                }
-            }
-
-            if root.downloading : Rectangle {
-                background: Theme.accent-soft;
-                border-radius: Theme.radius-sm;
-
-                VerticalLayout {
-                    padding: 12px;
-                    spacing: 8px;
-
-                    Text {
-                        text: root.progress-label;
-                        font-size: Theme.font-sm;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    Rectangle {
-                        height: 8px;
-                        background: Theme.border;
-                        border-radius: 4px;
-
-                        Rectangle {
-                            x: 0px;
-                            y: 0px;
-                            height: parent.height;
-                            width: parent.width * root.progress-fraction;
-                            background: Theme.accent;
-                            border-radius: 4px;
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        cross-axis-alignment: center;
-
-                        Text {
-                            text: root.progress-detail;
-                            font-size: Theme.font-xs;
-                            color: Theme.text-muted;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        Button {
-                            text: "Cancel Download";
-                            clicked => { root.cancel-install(); }
-                        }
-                    }
-                }
-            }
-
-            if root.tab == 0 : VerticalLayout {
-                spacing: 8px;
-                horizontal-stretch: 1;
-                vertical-stretch: 1;
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    cross-axis-alignment: center;
-
-                    Text {
-                        text: "Installed PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, and Deno runtimes detected on this machine (read-only scan).";
-                        font-size: Theme.font-xs;
-                        color: Theme.text-muted;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                        vertical-alignment: center;
-                    }
-                    Button {
-                        text: "Scan Again";
-                        enabled: !root.downloading;
-                        clicked => { root.scan(); }
-                    }
-                }
-
-                sv-rt-detected := ScrollView {
-                    vertical-stretch: 1;
-
-                    VerticalLayout {
-                        width: sv-rt-detected.visible-width;
-                        alignment: start;
-                        spacing: 8px;
-
-                        if root.detected.length == 0 : Text {
-                            text: "No PHP, Node.js, Python, Go, Java, Rust, Ruby, Bun, or Deno installation found in PATH, version managers, or common locations.";
-                            font-size: Theme.font-sm;
-                            color: Theme.text-muted;
-                            wrap: word-wrap;
-                        }
-
-                        for item in root.detected : Rectangle {
-                            background: Theme.surface-muted;
-                            border-radius: Theme.radius-sm;
-
-                            HorizontalLayout {
-                                padding: 12px;
-                                spacing: 10px;
-                                cross-axis-alignment: center;
-
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-
-                                    Text {
-                                        text: item.name + " · " + item.source-hint;
-                                        font-size: Theme.font-base;
-                                        font-weight: 600;
-                                        color: Theme.text;
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        cross-axis-alignment: center;
-
-                                        Text {
-                                            text: item.executable-path;
-                                            font-size: Theme.font-xs;
-                                            color: Theme.text-muted;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                            vertical-alignment: center;
-                                        }
-                                        Button {
-                                            text: "Copy";
-                                            accessible-label: "Copy executable path for " + item.name;
-                                            min-height: 24px;
-                                            clicked => { root.copy-text("Executable path", item.executable-path); }
-                                        }
-                                    }
-                                    if item.available-binaries != "" : Text {
-                                        text: "Binaries: " + item.available-binaries;
-                                        font-size: Theme.font-xs;
-                                        color: Theme.text-muted;
-                                        wrap: word-wrap;
-                                    }
-                                }
-                                if item.registered : InlineStatusBadge {
-                                    label: "Registered";
-                                    tone: "success";
-                                }
-                                if !item.registered : Button {
-                                    text: "Register";
-                                    enabled: !root.downloading;
-                                    clicked => { root.register(item.runtime-type, item.executable-path); }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if root.tab == 1 : VerticalLayout {
-                spacing: 8px;
-                horizontal-stretch: 1;
-                vertical-stretch: 1;
-
-                Text {
-                    text: "Managed versions are downloaded over HTTPS, verified with SHA-256 (including nodejs.org SHASUMS256.txt), and extracted into Devora's runtimes directory.";
-                    font-size: Theme.font-xs;
-                    color: Theme.text-muted;
-                    wrap: word-wrap;
-                }
-
-                sv-rt-managed := ScrollView {
-                    vertical-stretch: 1;
-
-                    VerticalLayout {
-                        width: sv-rt-managed.visible-width;
-                        alignment: start;
-                        spacing: 8px;
-
-                        for option in root.managed : Rectangle {
-                            background: Theme.surface-muted;
-                            border-radius: Theme.radius-sm;
-
-                            VerticalLayout {
-                                padding: 12px;
-                                spacing: 4px;
-
-                                HorizontalLayout {
-                                    spacing: 10px;
-                                    cross-axis-alignment: center;
-
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 2px;
-
-                                        Text {
-                                            text: option.available ? option.name + " " + option.version : option.name + (option.version == "" ? "" : " " + option.version);
-                                            font-size: Theme.font-base;
-                                            font-weight: 600;
-                                            color: Theme.text;
-                                        }
-                                        if option.available : Text {
-                                            text: "Archive size: " + option.size-label;
-                                            font-size: Theme.font-xs;
-                                            color: Theme.text-muted;
-                                        }
-                                    }
-                                    if option.available : Button {
-                                        text: "Install";
-                                        enabled: !root.downloading;
-                                        clicked => { root.install(option.runtime-type, option.version); }
-                                    }
-                                    if !option.available : Text {
-                                        text: "Not available";
-                                        font-size: Theme.font-xs;
-                                        color: Theme.text-muted;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                if option.note != "" : Text {
-                                    text: option.note;
-                                    font-size: Theme.font-xs;
-                                    color: Theme.text-muted;
-                                    wrap: word-wrap;
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
