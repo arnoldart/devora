@@ -136,7 +136,11 @@ mod tests {
     fn postgresql_manifest_offers_managed_versions_17_16_15() {
         let manifest = manifest_for(ServiceType::Postgresql).expect("postgres manifest");
         assert_eq!(manifest.versions.len(), 3);
-        let versions: Vec<&str> = manifest.versions.iter().map(|v| v.version.as_str()).collect();
+        let versions: Vec<&str> = manifest
+            .versions
+            .iter()
+            .map(|v| v.version.as_str())
+            .collect();
         assert_eq!(versions, vec!["17.12.0", "16.16.0", "15.20.0"]);
         for version in &manifest.versions {
             let artifact = version

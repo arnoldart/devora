@@ -487,7 +487,9 @@ fn build_unified_services(
         instances.sort_by(|a, b| {
             b.is_active
                 .cmp(&a.is_active)
-                .then_with(|| (b.status == ServiceStatus::Running).cmp(&(a.status == ServiceStatus::Running)))
+                .then_with(|| {
+                    (b.status == ServiceStatus::Running).cmp(&(a.status == ServiceStatus::Running))
+                })
                 .then_with(|| b.version.cmp(&a.version))
                 .then_with(|| a.id.cmp(&b.id))
         });
@@ -496,7 +498,12 @@ fn build_unified_services(
             .iter()
             .copied()
             .find(|s| s.is_active)
-            .or_else(|| instances.iter().copied().find(|s| s.status == ServiceStatus::Running))
+            .or_else(|| {
+                instances
+                    .iter()
+                    .copied()
+                    .find(|s| s.status == ServiceStatus::Running)
+            })
             .unwrap_or(first);
 
         let ports_summary = format_ports_summary(&active.ports);
@@ -511,8 +518,10 @@ fn build_unified_services(
             InstallSource::External => "External".to_string(),
         };
 
-        let installed_versions: HashSet<&str> =
-            instances.iter().map(|s| s.version.trim_start_matches('v')).collect();
+        let installed_versions: HashSet<&str> = instances
+            .iter()
+            .map(|s| s.version.trim_start_matches('v'))
+            .collect();
 
         let versions: Vec<UnifiedVersionView> = instances
             .iter()
@@ -538,7 +547,10 @@ fn build_unified_services(
                         svc.status,
                         ServiceStatus::Stopped | ServiceStatus::Failed | ServiceStatus::Unknown
                     ),
-                    can_stop: matches!(svc.status, ServiceStatus::Running | ServiceStatus::Starting),
+                    can_stop: matches!(
+                        svc.status,
+                        ServiceStatus::Running | ServiceStatus::Starting
+                    ),
                     can_restart: svc.status == ServiceStatus::Running,
                     can_reload: svc.can_reload,
                     can_force_stop: svc.status.is_active(),
@@ -657,8 +669,10 @@ fn build_unified_services(
             InstallSource::External => "External".to_string(),
         };
 
-        let installed_versions: HashSet<&str> =
-            items.iter().map(|r| r.version.trim_start_matches('v')).collect();
+        let installed_versions: HashSet<&str> = items
+            .iter()
+            .map(|r| r.version.trim_start_matches('v'))
+            .collect();
 
         let versions: Vec<UnifiedVersionView> = items
             .iter()

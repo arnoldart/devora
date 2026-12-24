@@ -184,7 +184,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                             }
                             _ => {}
                         }
-                        forward_event(&ui_weak, &tray_weak, &latest_state, &close_to_tray, &filters, event);
+                        forward_event(
+                            &ui_weak,
+                            &tray_weak,
+                            &latest_state,
+                            &close_to_tray,
+                            &filters,
+                            event,
+                        );
                     }
                 }
             });

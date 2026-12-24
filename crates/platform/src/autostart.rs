@@ -20,6 +20,7 @@ const WINDOWS_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\R
 #[cfg(target_os = "windows")]
 const WINDOWS_VALUE: &str = "Devora";
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .filter(|value| !value.is_empty())

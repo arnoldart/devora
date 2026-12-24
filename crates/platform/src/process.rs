@@ -206,6 +206,7 @@ pub fn verify_process(
         if !expected.is_empty() {
             let expected_path = Path::new(expected);
             let actual = process_executable(pid);
+            #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
             let mut matched = actual
                 .as_deref()
                 .map(|actual| same_executable(actual, expected_path))
@@ -374,10 +375,7 @@ fn windows_send_signal(pid: u32, signal: ProcessSignal) -> Result<(), PlatformEr
     } else {
         Err(PlatformError::Signal {
             pid,
-            source: std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("taskkill exited with status {status}"),
-            ),
+            source: std::io::Error::other(format!("taskkill exited with status {status}")),
         })
     }
 }

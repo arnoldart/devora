@@ -1402,7 +1402,11 @@ fn unified_services_groups_versions_under_canonical_name_and_switches_active() {
         .iter()
         .filter(|g| g.type_id == "postgresql")
         .collect();
-    assert_eq!(pg_groups.len(), 1, "outer list must show one PostgreSQL group");
+    assert_eq!(
+        pg_groups.len(),
+        1,
+        "outer list must show one PostgreSQL group"
+    );
     let pg = pg_groups[0];
     assert_eq!(pg.display_name, "PostgreSQL");
     assert_eq!(pg.active_version, "15.8");
