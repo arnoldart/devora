@@ -6,15 +6,17 @@ use devora_domain::{PlatformInfo, PortProtocol, ServiceInstance, ServicePort, Se
 use devora_platform::{AppDirectories, ProcessSignal};
 use devora_process_manager::{ProcessSpec, StopStrategy};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use crate::detection::subdirectories;
 use crate::detection::{
     dedupe_paths, executable_name, is_executable_file, parse_version, path_dirs, source_hint_for,
-    subdirectories,
 };
 use crate::types::{DetectedService, HealthStatus, ServiceAdapter, ServiceVersion};
 use crate::ServiceError;
 
 /// Unix-domain socket paths are limited to 103 bytes on macOS, including the
 /// `/.s.PGSQL`-style suffix. MySQL sockets use `mysql.sock` / `mysqld.sock`.
+#[cfg(unix)]
 const MAX_SOCKET_DIR_LEN: usize = 103 - "/mysql.sock".len();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +54,7 @@ impl Variant {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn opt_dir_matches(self, name: &str) -> bool {
         match self {
             Self::Mysql => name == "mysql" || name.starts_with("mysql@"),
@@ -63,6 +66,7 @@ impl Variant {
 pub struct MysqlAdapter;
 pub struct MariadbAdapter;
 
+#[cfg_attr(not(unix), allow(unused_variables))]
 fn choose_socket_dir(preferred: PathBuf, instance_id: &str) -> PathBuf {
     #[cfg(unix)]
     {
@@ -548,6 +552,7 @@ impl ServiceAdapter for MariadbAdapter {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn long_socket_dirs_fall_back_to_a_short_temp_path() {
         let long = PathBuf::from(

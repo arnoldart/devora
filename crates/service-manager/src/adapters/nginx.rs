@@ -6,9 +6,10 @@ use devora_domain::{PlatformInfo, PortProtocol, ServiceInstance, ServicePort, Se
 use devora_platform::{AppDirectories, ProcessSignal};
 use devora_process_manager::{ProcessSpec, StopStrategy};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use crate::detection::subdirectories;
 use crate::detection::{
-    dedupe_paths, executable_name, find_in_path, is_executable_file, parse_version,
-    source_hint_for, subdirectories,
+    dedupe_paths, executable_name, find_in_path, is_executable_file, parse_version, source_hint_for,
 };
 use crate::types::{DetectedService, HealthStatus, ReloadCommand, ServiceAdapter, ServiceVersion};
 use crate::ServiceError;

@@ -16,11 +16,13 @@ const SUPERUSER: &str = "postgres";
 
 /// Unix-domain socket paths are limited to 103 bytes on macOS
 /// (`sun_path`), including the `/.s.PGSQL.<port>` suffix.
+#[cfg(unix)]
 const MAX_SOCKET_DIR_LEN: usize = 103 - "/.s.PGSQL.65535".len();
 
 /// Use the instance's own `run` directory when it is short enough for the OS
 /// socket path limit; otherwise fall back to a short per-instance directory
 /// under the OS temp directory.
+#[cfg_attr(not(unix), allow(unused_variables))]
 fn choose_socket_dir(preferred: PathBuf, instance_id: &str) -> PathBuf {
     #[cfg(unix)]
     {
@@ -425,6 +427,7 @@ mod tests {
         assert_eq!(parse_version(raw).as_deref(), Some("16.4"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn long_socket_dirs_fall_back_to_a_short_temp_path() {
         let long = PathBuf::from(

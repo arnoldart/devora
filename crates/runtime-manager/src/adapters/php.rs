@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 
 use devora_domain::{InstallSource, PlatformInfo, RuntimeInstallation, RuntimeType};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use crate::detection::subdirectories;
 use crate::detection::{
     dedupe_paths, executable_name, install_dir_for, is_executable_file, parse_version, path_dirs,
-    subdirectories,
 };
 use crate::types::{DetectedRuntime, RuntimeAdapter, RuntimeEnv, RuntimeVersion};
 use crate::RuntimeError;
