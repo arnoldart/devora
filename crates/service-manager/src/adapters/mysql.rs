@@ -99,6 +99,7 @@ fn bin_in_dir(dir: &Path, names: &[&str]) -> Option<PathBuf> {
         .find(|path| is_executable_file(path))
 }
 
+#[cfg_attr(target_os = "linux", allow(unused_variables))]
 fn candidate_bin_dirs(variant: Variant) -> Vec<PathBuf> {
     let mut dirs = path_dirs();
 

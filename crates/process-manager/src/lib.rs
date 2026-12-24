@@ -709,6 +709,7 @@ mod tests {
     #[cfg(unix)]
     use std::process::Command as StdCommand;
 
+    #[cfg(unix)]
     fn base_record(
         id: &str,
         pid: u32,
