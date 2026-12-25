@@ -45,6 +45,7 @@ export component AddServiceDialog {
 
             // Dialog header
             HorizontalLayout {
+                vertical-stretch: 0;
                 spacing: 12px;
                 cross-axis-alignment: center;
 
@@ -75,7 +76,7 @@ export component AddServiceDialog {
             // Source tabs (full-width segmented control matching devora.fig)
             Rectangle {
                 background: Theme.surface-muted;
-                border-radius: Theme.radius;
+                border-radius: Theme.radius-sm + 4px;
                 vertical-stretch: 0;
 
                 HorizontalLayout {
@@ -106,10 +107,14 @@ export component AddServiceDialog {
 
             // Active download progress banner
             if root.downloading : Rectangle {
+                vertical-stretch: 0;
                 background: Theme.accent-soft;
                 border-radius: Theme.radius-sm;
+                border-width: 1px;
+                border-color: Theme.accent.with-alpha(0.25);
 
                 VerticalLayout {
+                    alignment: start;
                     padding: 12px;
                     spacing: 8px;
 
@@ -123,6 +128,7 @@ export component AddServiceDialog {
                             font-weight: 600;
                             color: Theme.text;
                             horizontal-stretch: 1;
+                            overflow: elide;
                             vertical-alignment: center;
                         }
                         Button {
@@ -132,8 +138,9 @@ export component AddServiceDialog {
                     }
                     Rectangle {
                         height: 8px;
-                        background: Theme.border;
+                        background: Theme.accent.with-alpha(0.18);
                         border-radius: 4px;
+                        clip: true;
 
                         Rectangle {
                             x: 0px;
@@ -456,6 +463,7 @@ export component AddServiceDialog {
                 }
 
                 Rectangle {
+                    vertical-stretch: 0;
                     background: Theme.surface-muted;
                     border-radius: Theme.radius-sm;
 

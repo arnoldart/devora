@@ -39,6 +39,10 @@ export component ServicesView {
     private property <string> expanded-key: "";
     // "all" | "daemon" | "runtime"
     private property <string> active-filter: "all";
+    // Shared fixed table column widths (remaining width is split between Service and Source).
+    private property <length> col-version-w: 148px;
+    private property <length> col-status-w: 96px;
+    private property <length> col-actions-w: 72px;
 
     VerticalLayout {
         width: 100%;
@@ -49,6 +53,7 @@ export component ServicesView {
 
         // Page header
         HorizontalLayout {
+            vertical-stretch: 0;
             spacing: 12px;
             cross-axis-alignment: center;
 
@@ -78,15 +83,22 @@ export component ServicesView {
 
         // Download / install progress banner
         if root.installing : Rectangle {
+            vertical-stretch: 0;
             background: Theme.accent-soft;
             border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.accent.with-alpha(0.25);
 
             VerticalLayout {
-                padding: 12px;
-                spacing: 6px;
+                alignment: start;
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 8px;
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: 12px;
                     cross-axis-alignment: center;
 
                     Text {
@@ -95,6 +107,7 @@ export component ServicesView {
                         font-weight: 600;
                         color: Theme.text;
                         horizontal-stretch: 1;
+                        overflow: elide;
                         vertical-alignment: center;
                     }
                     Button {
@@ -104,8 +117,9 @@ export component ServicesView {
                 }
                 Rectangle {
                     height: 8px;
-                    background: Theme.border;
+                    background: Theme.accent.with-alpha(0.18);
                     border-radius: 4px;
+                    clip: true;
 
                     Rectangle {
                         x: 0px;
@@ -119,6 +133,7 @@ export component ServicesView {
                 Text {
                     text: root.install-detail;
                     font-size: Theme.font-xs;
+                    font-family: "monospace";
                     color: Theme.text-muted;
                 }
             }
@@ -166,12 +181,13 @@ export component ServicesView {
 
         // Filter & Search Toolbar
         if root.total-count > 0 : HorizontalLayout {
+            vertical-stretch: 0;
             spacing: 12px;
             cross-axis-alignment: center;
 
             Rectangle {
                 background: Theme.surface-muted;
-                border-radius: Theme.radius;
+                border-radius: Theme.radius-sm + 4px;
                 horizontal-stretch: 0;
 
                 HorizontalLayout {
@@ -223,7 +239,13 @@ export component ServicesView {
         }
 
         // Unified Services Table Card
-        if root.total-count > 0 : Rectangle {
+        if root.total-count > 0 : table-card := Rectangle {
+            property <length> flex-w: Math.max(
+                212px,
+                sv.visible-width - 32px - 48px - root.col-version-w - root.col-status-w - root.col-actions-w
+            );
+            property <length> col-service-w: Math.round(self.flex-w * 0.6 / 1px) * 1px;
+            property <length> col-source-w: Math.max(72px, self.flex-w - self.col-service-w);
             vertical-stretch: 1;
             background: Theme.surface;
             border-radius: Theme.radius;
@@ -232,12 +254,17 @@ export component ServicesView {
             clip: true;
 
             VerticalLayout {
-                // Table header row
+                // Table header row (width tracks ScrollView visible-width so columns align with scrollbar)
                 Rectangle {
+                    vertical-stretch: 0;
                     height: 40px;
                     background: Theme.surface-muted;
 
                     HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: sv.visible-width;
+                        height: parent.height;
                         padding-left: 16px;
                         padding-right: 16px;
                         spacing: 12px;
@@ -245,7 +272,7 @@ export component ServicesView {
 
                         Text {
                             text: "Service";
-                            width: 230px;
+                            width: table-card.col-service-w;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
@@ -253,7 +280,7 @@ export component ServicesView {
                         }
                         Text {
                             text: "Active Version";
-                            width: 168px;
+                            width: root.col-version-w;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
@@ -261,7 +288,7 @@ export component ServicesView {
                         }
                         Text {
                             text: "Source";
-                            horizontal-stretch: 1;
+                            width: table-card.col-source-w;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
@@ -269,7 +296,7 @@ export component ServicesView {
                         }
                         Text {
                             text: "Status";
-                            width: 108px;
+                            width: root.col-status-w;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
@@ -277,7 +304,7 @@ export component ServicesView {
                         }
                         Text {
                             text: "Actions";
-                            width: 96px;
+                            width: root.col-actions-w;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             color: Theme.text-muted;
@@ -288,6 +315,7 @@ export component ServicesView {
                 }
 
                 Rectangle {
+                    vertical-stretch: 0;
                     height: 1px;
                     background: Theme.border;
                 }
@@ -314,7 +342,7 @@ export component ServicesView {
                             }
                         }
 
-                        for group in root.services : VerticalLayout {
+                        for group[group-idx] in root.services : VerticalLayout {
                             // Canonical outer row (e.g. "PostgreSQL", "Node.js")
                                 Rectangle {
                                     min-height: 58px;
@@ -332,7 +360,7 @@ export component ServicesView {
 
                                         // Service canonical name + category/port meta
                                         VerticalLayout {
-                                            width: 230px;
+                                            width: table-card.col-service-w;
                                             spacing: 2px;
 
                                             Text {
@@ -352,13 +380,14 @@ export component ServicesView {
 
                                         // Active Version pill + count
                                         HorizontalLayout {
-                                            width: 168px;
+                                            width: root.col-version-w;
                                             spacing: 6px;
                                             alignment: start;
                                             cross-axis-alignment: center;
 
                                             Rectangle {
                                                 height: 24px;
+                                                horizontal-stretch: 0;
                                                 border-radius: Theme.radius-sm;
                                                 background: root.expanded-key == group.group-key
                                                     ? Theme.accent-soft
@@ -383,8 +412,10 @@ export component ServicesView {
                                             }
                                             Text {
                                                 text: group.installed-count + " installed";
+                                                horizontal-stretch: 1;
                                                 font-size: Theme.font-xs;
                                                 color: Theme.text-muted;
+                                                overflow: elide;
                                                 vertical-alignment: center;
                                             }
                                         }
@@ -392,7 +423,7 @@ export component ServicesView {
                                         // Source summary
                                         Text {
                                             text: group.source-summary;
-                                            horizontal-stretch: 1;
+                                            width: table-card.col-source-w;
                                             font-size: Theme.font-sm;
                                             color: Theme.text-muted;
                                             overflow: elide;
@@ -401,7 +432,7 @@ export component ServicesView {
 
                                         // Status badge (icon + text)
                                         HorizontalLayout {
-                                            width: 108px;
+                                            width: root.col-status-w;
                                             alignment: start;
                                             cross-axis-alignment: center;
 
@@ -413,7 +444,7 @@ export component ServicesView {
 
                                         // Quick control + Expand disclosure
                                         HorizontalLayout {
-                                            width: 96px;
+                                            width: root.col-actions-w;
                                             spacing: 6px;
                                             alignment: end;
                                             cross-axis-alignment: center;
@@ -533,7 +564,7 @@ export component ServicesView {
 
                                             VerticalLayout {
                                                 // Installed versions
-                                                for ver in group.versions : VerticalLayout {
+                                                for ver[ver-idx] in group.versions : VerticalLayout {
                                                     Rectangle {
                                                         background: Theme.surface;
 
@@ -542,60 +573,66 @@ export component ServicesView {
                                                             padding-right: 14px;
                                                             padding-top: 10px;
                                                             padding-bottom: 10px;
-                                                            spacing: 10px;
+                                                            spacing: 12px;
                                                             cross-axis-alignment: center;
 
-                                                            // Version number
-                                                            Text {
-                                                                text: ver.version;
-                                                                width: 68px;
-                                                                font-size: Theme.font-sm;
-                                                                font-weight: 600;
-                                                                font-family: "monospace";
-                                                                color: Theme.text;
-                                                                vertical-alignment: center;
-                                                            }
-
-                                                            // Active / Default badge
-                                                            if ver.is-active : InlineStatusBadge {
-                                                                label: ver.kind == "runtime" ? "Default" : "Active";
-                                                                tone: "accent";
-                                                            }
-
-                                                            // Source pill
-                                                            Rectangle {
-                                                                height: 22px;
-                                                                border-radius: Theme.radius-pill;
-                                                                background: Theme.neutral-soft;
+                                                            VerticalLayout {
+                                                                horizontal-stretch: 1;
+                                                                min-width: 0px;
+                                                                spacing: 4px;
 
                                                                 HorizontalLayout {
-                                                                    padding-left: 8px;
-                                                                    padding-right: 8px;
-                                                                    alignment: center;
+                                                                    spacing: 8px;
+                                                                    alignment: start;
+                                                                    cross-axis-alignment: center;
 
                                                                     Text {
-                                                                        text: ver.source == "managed" ? "Managed" : "External";
-                                                                        font-size: Theme.font-xs;
-                                                                        font-weight: 500;
-                                                                        color: Theme.text-muted;
+                                                                        text: ver.version;
+                                                                        font-size: Theme.font-sm;
+                                                                        font-weight: 600;
+                                                                        font-family: "monospace";
+                                                                        color: Theme.text;
                                                                         vertical-alignment: center;
                                                                     }
-                                                                }
-                                                            }
 
-                                                            // Binary path
-                                                            Text {
-                                                                text: ver.binary-path;
-                                                                horizontal-stretch: 1;
-                                                                font-size: Theme.font-xs;
-                                                                font-family: "monospace";
-                                                                color: Theme.text-muted;
-                                                                overflow: elide;
-                                                                vertical-alignment: center;
+                                                                    if ver.is-active : InlineStatusBadge {
+                                                                        label: ver.kind == "runtime" ? "Default" : "Active";
+                                                                        tone: "accent";
+                                                                    }
+
+                                                                    Rectangle {
+                                                                        height: 22px;
+                                                                        border-radius: Theme.radius-pill;
+                                                                        background: Theme.neutral-soft;
+
+                                                                        HorizontalLayout {
+                                                                            padding-left: 8px;
+                                                                            padding-right: 8px;
+                                                                            alignment: center;
+
+                                                                            Text {
+                                                                                text: ver.source == "managed" ? "Managed" : "External";
+                                                                                font-size: Theme.font-xs;
+                                                                                font-weight: 500;
+                                                                                color: Theme.text-muted;
+                                                                                vertical-alignment: center;
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                Text {
+                                                                    text: ver.binary-path;
+                                                                    font-size: Theme.font-xs;
+                                                                    font-family: "monospace";
+                                                                    color: Theme.text-muted;
+                                                                    overflow: elide;
+                                                                }
                                                             }
 
                                                             // Per-version actions
                                                             HorizontalLayout {
+                                                                horizontal-stretch: 0;
                                                                 spacing: 6px;
                                                                 cross-axis-alignment: center;
 
@@ -665,14 +702,14 @@ export component ServicesView {
                                                         }
                                                     }
 
-                                                    Rectangle {
+                                                    if ver-idx < group.versions.length - 1 || group.available-versions.length > 0 : Rectangle {
                                                         height: 1px;
                                                         background: Theme.border;
                                                     }
                                                 }
 
                                                 // Available online versions to install directly from Services page
-                                                for avail in group.available-versions : VerticalLayout {
+                                                for avail[avail-idx] in group.available-versions : VerticalLayout {
                                                     Rectangle {
                                                         background: Theme.bg;
 
@@ -686,7 +723,7 @@ export component ServicesView {
 
                                                             Text {
                                                                 text: avail.version;
-                                                                width: 68px;
+                                                                width: 72px;
                                                                 font-size: Theme.font-sm;
                                                                 font-weight: 600;
                                                                 font-family: "monospace";
@@ -704,6 +741,7 @@ export component ServicesView {
                                                                     + (avail.size-label != "" ? " · " + avail.size-label : "")
                                                                     + " · SHA-256 verified";
                                                                 horizontal-stretch: 1;
+                                                                min-width: 0px;
                                                                 font-size: Theme.font-xs;
                                                                 color: Theme.text-muted;
                                                                 overflow: elide;
@@ -711,6 +749,7 @@ export component ServicesView {
                                                             }
 
                                                             Button {
+                                                                min-width: 116px;
                                                                 text: "Install " + avail.version;
                                                                 enabled: !root.installing;
                                                                 clicked => {
@@ -720,7 +759,7 @@ export component ServicesView {
                                                         }
                                                     }
 
-                                                    Rectangle {
+                                                    if avail-idx < group.available-versions.length - 1 : Rectangle {
                                                         height: 1px;
                                                         background: Theme.border;
                                                     }
@@ -753,8 +792,8 @@ export component ServicesView {
                                     }
                                 }
 
-                                // Row separator
-                                Rectangle {
+                                // Row separator (omit after last row to avoid double bottom border)
+                                if group-idx < root.services.length - 1 : Rectangle {
                                     height: 1px;
                                     background: Theme.border;
                                 }

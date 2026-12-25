@@ -46,6 +46,7 @@ export component ProjectsView {
 
         // Header
         HorizontalLayout {
+            vertical-stretch: 0;
             spacing: 12px;
             cross-axis-alignment: center;
 
@@ -66,6 +67,7 @@ export component ProjectsView {
 
         // Inline add project form
         if root.show-add-form : Rectangle {
+            vertical-stretch: 0;
             background: Theme.surface;
             border-radius: Theme.radius;
             border-width: 1px;

@@ -443,6 +443,7 @@ export component MainWindow inherits Window {
 
                 // Non-overlay notification stack anchored cleanly below the active view.
                 if root.notice-message != "" || root.error-message != "" : VerticalLayout {
+                    vertical-stretch: 0;
                     padding-left: Theme.page-padding;
                     padding-right: Theme.page-padding;
                     padding-top: 8px;
@@ -450,6 +451,7 @@ export component MainWindow inherits Window {
                     spacing: 8px;
 
                     if root.notice-message != "" : Rectangle {
+                        vertical-stretch: 0;
                         min-height: 44px;
                         background: Theme.success-soft;
                         border-color: Theme.success;
@@ -487,6 +489,7 @@ export component MainWindow inherits Window {
                     }
 
                     if root.error-message != "" : Rectangle {
+                        vertical-stretch: 0;
                         min-height: 44px;
                         background: Theme.danger-soft;
                         border-color: Theme.danger;
