@@ -4,6 +4,8 @@ Dokumen ini adalah rencana implementasi teknis untuk **Devora** berdasarkan [Dev
 
 Rencana ini menggunakan pendekatan **vertical slice** agar kebutuhan mendesak pengguna (**PostgreSQL + Mailpit**) dapat langsung digunakan (*dogfooding*) sedini mungkin setelah fondasi aplikasi selesai, tanpa menyimpang dari arsitektur modular monolith di PRD.
 
+**Redesain desktop** — [Rencana implementasi dan checklist per fitur](./devora-desktop-redesign.md) untuk halaman Devora 2 / Desktop di [devora.fig](../../devora.fig).
+
 ---
 
 ## 1. Ringkasan Strategi & Urutan Tahapan

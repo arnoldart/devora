@@ -9,7 +9,7 @@ use devora_project_manager as project_mgr;
 use devora_runtime_manager as runtime_mgr;
 use devora_service_manager::platform_key;
 
-use super::{same_path, AppCore, CLOSE_TO_TRAY_SETTING_KEY};
+use super::{same_path, AppCore, CLOSE_TO_TRAY_SETTING_KEY, DARK_APPEARANCE_SETTING_KEY};
 use crate::{
     local_domain, AppState, CoreError, DetectedRuntimeView, DetectedServiceView, ManagedOptionView,
     PortRowView, ProjectRuntimeView, ProjectServiceView, ProjectView, RuntimeManagedOptionView,
@@ -72,6 +72,7 @@ impl AppCore {
                     }
                 };
                 port_rows.push(PortRowView {
+                    service_id: service.id.clone(),
                     label: port.label.clone(),
                     host: port.host.clone(),
                     port: port.port,
@@ -190,6 +191,12 @@ impl AppCore {
             })
             .unwrap_or(true);
 
+        let dark_appearance = self
+            .db
+            .settings()
+            .get(DARK_APPEARANCE_SETTING_KEY)?
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"));
+
         let local_domains = self.db.projects().list_local_domains()?;
         let domain_names: Vec<String> = local_domains
             .iter()
@@ -232,6 +239,7 @@ impl AppCore {
             database_ready: true,
             external_editor,
             close_to_tray,
+            dark_appearance,
             hosts_file: devora_platform::hosts_file_path()
                 .to_string_lossy()
                 .to_string(),

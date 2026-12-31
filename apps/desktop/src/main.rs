@@ -9,7 +9,7 @@ use std::time::Duration;
 use devora_config::AppConfig;
 use devora_core::{
     AppCommand, AppCore, AppEvent, AppState, RuntimeView, ServiceView, UnifiedServiceGroupView,
-    CLOSE_TO_TRAY_SETTING_KEY,
+    CLOSE_TO_TRAY_SETTING_KEY, DARK_APPEARANCE_SETTING_KEY,
 };
 use devora_domain::{RuntimeType, ServiceStatus, ServiceType, ValidationStatus};
 use devora_platform::paths::AppDirectories;
@@ -18,7 +18,7 @@ use devora_ui::{
     UnifiedAvailableVersionRow, UnifiedCatalogRow, UnifiedDetectedRow, UnifiedServiceRow,
     UnifiedVersionRow, SLINT_VERSION,
 };
-use slint::{CloseRequestResponse, ComponentHandle};
+use slint::{CloseRequestResponse, ComponentHandle, Model};
 use tokio::sync::mpsc;
 
 struct UiFilters {
@@ -204,6 +204,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn create_window(handles: &UiHandles) -> Result<MainWindow, slint::PlatformError> {
     let ui = MainWindow::new()?;
+    {
+        let weak = ui.as_weak();
+        ui.on_project_search_changed(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                apply_project_search(&ui);
+            }
+        });
+    }
+
     ui.set_slint_version(SLINT_VERSION.into());
     let state = handles
         .latest_state
@@ -644,6 +653,15 @@ fn register_callbacks(
     }
     {
         let send = send.clone();
+        ui.on_update_dark_appearance(move |enabled| {
+            send(AppCommand::UpdateSetting {
+                key: DARK_APPEARANCE_SETTING_KEY.to_string(),
+                value: enabled.to_string(),
+            });
+        });
+    }
+    {
+        let send = send.clone();
         ui.on_update_external_editor(move |editor| {
             send(AppCommand::UpdateSetting {
                 key: "external_editor".to_string(),
@@ -830,6 +848,19 @@ fn forward_event(
                 ui.set_install_detail(detail.into());
             });
         }
+        AppEvent::ProjectRegistrationFinished { error } => {
+            with_window(window_weak, move |ui| {
+                ui.set_registration_pending(false);
+                if let Some(error) = error {
+                    ui.set_registration_error(error.into());
+                } else {
+                    ui.set_show_project_registration(false);
+                    ui.set_registration_name("".into());
+                    ui.set_registration_path("".into());
+                    ui.set_registration_error("".into());
+                }
+            });
+        }
         AppEvent::ProjectCommandOutput {
             project_id,
             command,
@@ -934,10 +965,19 @@ fn apply_state(ui: &MainWindow, state: &AppState, filters: &UiFilters) {
         .collect();
     ui.set_unified_detected(slint::ModelRc::new(slint::VecModel::from(unified_detected)));
 
+    let services_by_id: HashMap<_, _> = state
+        .services
+        .iter()
+        .map(|service| (service.id.as_str(), service))
+        .collect();
     let ports: Vec<PortRow> = state
         .port_rows
         .iter()
         .map(|row| PortRow {
+            service: services_by_id
+                .get(row.service_id.as_str())
+                .map(|service| service_row(service))
+                .unwrap_or_default(),
             label: row.label.as_str().into(),
             host: row.host.as_str().into(),
             port: row.port as i32,
@@ -954,6 +994,7 @@ fn apply_state(ui: &MainWindow, state: &AppState, filters: &UiFilters) {
     ui.set_runtimes(slint::ModelRc::new(slint::VecModel::from(runtimes)));
     ui.set_external_editor(state.external_editor.as_str().into());
     ui.set_close_to_tray(state.close_to_tray);
+    ui.set_dark_appearance(state.dark_appearance);
     ui.set_hosts_file(state.hosts_file.as_str().into());
     ui.set_hosts_preview(state.hosts_preview.as_str().into());
     ui.set_certificates_dir(state.certificates_dir.as_str().into());
@@ -992,6 +1033,7 @@ fn apply_state(ui: &MainWindow, state: &AppState, filters: &UiFilters) {
         })
         .collect();
     ui.set_projects(slint::ModelRc::new(slint::VecModel::from(projects)));
+    apply_project_search(ui);
 }
 
 fn runtime_row(runtime: &RuntimeView) -> RuntimeRow {
@@ -1016,6 +1058,20 @@ fn runtime_row(runtime: &RuntimeView) -> RuntimeRow {
             && runtime.validation_status == ValidationStatus::Valid,
         update_available: runtime.available_update.as_str().into(),
     }
+}
+
+fn apply_project_search(ui: &MainWindow) {
+    let query = ui.get_project_query().trim().to_lowercase();
+    let rows: Vec<_> = ui
+        .get_projects()
+        .iter()
+        .filter(|project| {
+            query.is_empty()
+                || project.name.to_lowercase().contains(&query)
+                || project.path.to_lowercase().contains(&query)
+        })
+        .collect();
+    ui.set_filtered_projects(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
 
 fn service_row(service: &ServiceView) -> ServiceRow {
@@ -1104,6 +1160,19 @@ fn apply_unified_services(ui: &MainWindow, state: &AppState, filters: &UiFilters
         })
         .map(unified_service_row)
         .collect();
+    ui.set_services_filter(filters.services_kind.as_str().into());
+    set_visible_services(ui, rows);
+}
+
+fn set_visible_services(ui: &MainWindow, rows: Vec<UnifiedServiceRow>) {
+    let selected = ui.get_selected_service_key();
+    if !rows.iter().any(|row| row.group_key == selected) {
+        ui.set_selected_service_key(
+            rows.first()
+                .map(|row| row.group_key.clone())
+                .unwrap_or_default(),
+        );
+    }
     ui.set_unified_services(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
 
@@ -1228,3 +1297,6 @@ fn apply_unified_catalog(ui: &MainWindow, state: &AppState, filters: &UiFilters)
         .collect();
     ui.set_unified_catalog(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
+
+#[cfg(test)]
+mod redesign_tests;

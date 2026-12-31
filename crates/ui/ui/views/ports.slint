@@ -1,7 +1,8 @@
+import { PrimaryButton } from "../components/controls.slint";
 import { Theme } from "../theme.slint";
 import { CopyablePathRow } from "../components/controls.slint";
 import { InlineStatusBadge } from "../components/status_badge.slint";
-import { PortRow } from "../models.slint";
+import { PortRow, ServiceRow } from "../models.slint";
 import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 
 export component PortsView {
@@ -11,6 +12,7 @@ export component PortsView {
 
     callback check-port(string);
     callback refresh-ports();
+    callback edit-port(ServiceRow);
     callback copy-text(string, string);
 
     in-out property <string> custom-port-input: "";
@@ -37,7 +39,7 @@ export component PortsView {
                     color: Theme.text;
                 }
                 Text {
-                    text: "Inspect ports configured by Devora services and check custom ports before starting a service.";
+                    text: root.ports.length + " configured ports";
                     font-size: Theme.font-sm;
                     color: Theme.text-muted;
                     wrap: word-wrap;
@@ -52,7 +54,7 @@ export component PortsView {
         Rectangle {
             vertical-stretch: 0;
             background: Theme.surface;
-            border-radius: Theme.radius;
+            border-radius: Theme.card-radius;
             border-width: 1px;
             border-color: Theme.border;
 
@@ -83,10 +85,11 @@ export component PortsView {
                         input-type: number;
                         accessible-label: "Port number";
                         width: 160px;
+                        accepted(text) => { root.check-port(text); }
                     }
-                    Button {
-                        text: "Check Port";
-                        primary: true;
+                    PrimaryButton {
+                        text: "Check port";
+
                         clicked => { root.check-port(root.custom-port-input); }
                     }
                 }
@@ -112,7 +115,7 @@ export component PortsView {
 
         Rectangle {
             background: Theme.surface;
-            border-radius: Theme.radius;
+            border-radius: Theme.card-radius;
             border-width: 1px;
             border-color: Theme.border;
             vertical-stretch: 1;
@@ -144,7 +147,7 @@ export component PortsView {
                         spacing: 8px;
 
                         for port in root.ports : Rectangle {
-                            background: Theme.surface-muted;
+                            background: port.status == "Conflict" ? Theme.danger-soft : Theme.surface;
                             border-radius: Theme.radius-sm;
 
                             VerticalLayout {
@@ -156,23 +159,45 @@ export component PortsView {
                                     cross-axis-alignment: center;
 
                                     Text {
-                                        text: port.label + " — " + port.host + ":" + port.port;
+                                        text: "\{port.port}";
+                                        width: 56px;
                                         font-size: Theme.font-sm;
                                         font-weight: 600;
                                         color: Theme.text;
                                         font-family: "monospace";
                                         vertical-alignment: center;
                                     }
-                                    Text {
-                                        text: port.service-name;
-                                        font-size: Theme.font-xs;
-                                        color: Theme.text-muted;
+                                    VerticalLayout {
                                         horizontal-stretch: 1;
-                                        vertical-alignment: center;
+                                        min-width: 0px;
+                                        spacing: 4px;
+                                        Text {
+                                            text: port.service-name;
+                                            font-weight: 600;
+                                            color: Theme.text;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: port.label + " · " + port.host;
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-muted;
+                                            overflow: elide;
+                                        }
+                                    }
+                                    Text {
+                                        text: port.owner;
+                                        width: 120px;
+                                        color: Theme.text-muted;
+                                        font-size: Theme.font-xs;
+                                        overflow: elide;
                                     }
                                     InlineStatusBadge {
                                         label: port.status;
                                         tone: port.status == "Conflict" ? "danger" : "success";
+                                    }
+                                    if port.status == "Conflict" && port.service.id != "" && port.service.can-edit-ports : Button {
+                                        text: "Edit port";
+                                        clicked => { root.edit-port(port.service); }
                                     }
                                 }
                                 CopyablePathRow {

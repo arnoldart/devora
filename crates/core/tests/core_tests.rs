@@ -281,6 +281,14 @@ fn update_service_ports_validates_and_persists() {
         .upsert(&sample_service("svc-1", ports))
         .unwrap();
 
+    core.database()
+        .services()
+        .upsert(&sample_service(
+            "svc-2",
+            vec![ServicePort::new("SMTP", "127.0.0.1", 2025, PortProtocol::Tcp).unwrap()],
+        ))
+        .unwrap();
+
     // Same port for both labels is rejected.
     let events = run_command(
         &mut core,
@@ -311,6 +319,15 @@ fn update_service_ports_validates_and_persists() {
         .unwrap();
     assert_eq!(updated.ports[0].port, 1125);
     assert_eq!(updated.ports[1].port, 8125);
+    let snapshot = last_state(&events).unwrap();
+    assert!(snapshot
+        .port_rows
+        .iter()
+        .any(|row| row.service_id == "svc-1" && row.port == 1125));
+    assert!(snapshot
+        .port_rows
+        .iter()
+        .any(|row| row.service_id == "svc-2" && row.port == 2025));
 }
 
 #[test]

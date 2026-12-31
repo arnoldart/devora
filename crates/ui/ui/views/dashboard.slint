@@ -1,50 +1,26 @@
+import { PrimaryButton } from "../components/controls.slint";
 import { Theme } from "../theme.slint";
 import { ProjectRow, ServiceRow } from "../models.slint";
 import { InlineStatusBadge, StatusBadge, StatusHelpers, StatusKind } from "../components/status_badge.slint";
-import { Button, ScrollView } from "std-widgets.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 
-component MetricCard inherits Rectangle {
+component MetricCard inherits VerticalLayout {
     in property <string> title;
     in property <string> value;
-    in property <string> detail;
-
     horizontal-stretch: 1;
-    min-width: 160px;
-    background: Theme.surface;
-    border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: Theme.border;
-
-    VerticalLayout {
-        padding: 16px;
-        spacing: 6px;
-
-        Text {
-            text: root.title;
-            font-size: Theme.font-xs;
-            color: Theme.text-muted;
-        }
-        Text {
-            text: root.value;
-            font-size: Theme.font-metric;
-            font-weight: 700;
-            color: Theme.text;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.detail;
-            font-size: Theme.font-xs;
-            color: Theme.text-muted;
-            wrap: word-wrap;
-        }
-    }
+    spacing: 4px;
+    Text { text: root.value; font-size: Theme.font-metric; font-weight: 700; color: Theme.summary-text; }
+    Text { text: root.title; font-size: Theme.font-sm; color: Theme.summary-muted; wrap: word-wrap; }
 }
 
 export component DashboardView {
-    in property <string> os-name: "";
-    in property <string> os-version: "";
-    in property <string> arch: "";
-    in property <string> app-version: "";
+    in property <int> runtime-count;
+    callback add-service();
+    callback check-port(string);
+    in property <string> port-message;
+    in property <bool> port-ok;
+    private property <bool> split: root.width >= 1040px;
+    private property <string> port-input;
     in property <int> services-total: 0;
     in property <int> services-running: 0;
     in property <int> services-failed: 0;
@@ -70,285 +46,329 @@ export component DashboardView {
             padding: Theme.page-padding;
             spacing: 16px;
 
-            VerticalLayout {
-                spacing: 4px;
-                Text {
-                    text: "Dashboard";
-                    font-size: Theme.font-page;
-                    font-weight: 700;
-                    color: Theme.text;
-                }
-                Text {
-                    text: "Local environment overview";
-                    font-size: Theme.font-sm;
-                    color: Theme.text-muted;
-                }
-            }
-
             HorizontalLayout {
-                spacing: Theme.spacing;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: "Dashboard";
+                        font-size: Theme.font-page;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Local environment overview";
+                        font-size: Theme.font-sm;
+                        color: Theme.text-muted;
+                    }
+                }
+                PrimaryButton {
+                    text: "Add service";
 
-                MetricCard {
-                    title: "Operating System";
-                    value: root.os-name;
-                    detail: root.os-version + " · " + root.arch;
-                }
-                MetricCard {
-                    title: "Services Running";
-                    value: root.services-running + " / " + root.services-total;
-                    detail: "From the local registry";
-                }
-                MetricCard {
-                    title: "Devora Version";
-                    value: "v" + root.app-version;
-                    detail: "Apache-2.0 licensed";
+                    clicked => { root.add-service(); }
                 }
             }
 
             // Environment health banner derived from actual service states.
             Rectangle {
-                background: Theme.surface;
-                border-radius: Theme.radius;
+                background: Theme.summary;
+                border-radius: Theme.card-radius;
                 border-width: 1px;
                 border-color: root.services-failed > 0 ? Theme.danger.with-alpha(0.4)
                     : (root.services-conflicts > 0 ? Theme.warning.with-alpha(0.4) : Theme.border);
 
-                HorizontalLayout {
+                VerticalLayout {
                     padding: 16px;
-                    spacing: 12px;
-                    cross-axis-alignment: center;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        cross-axis-alignment: center;
 
-                    if root.services-failed > 0 : InlineStatusBadge {
-                        label: "Attention";
-                        tone: "danger";
-                    }
-                    if root.services-failed == 0 && root.services-conflicts > 0 : InlineStatusBadge {
-                        label: "Warning";
-                        tone: "warning";
-                    }
-                    if root.services-failed == 0 && root.services-conflicts == 0 : InlineStatusBadge {
-                        label: "Ready";
-                        tone: "success";
-                    }
-
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 2px;
-
-                        Text {
-                            text: root.services-failed > 0
-                                ? (root.services-failed == 1
-                                    ? "1 service failed"
-                                    : root.services-failed + " services failed")
-                                : (root.services-conflicts > 0
-                                    ? (root.services-conflicts == 1
-                                        ? "1 service has a port conflict"
-                                        : root.services-conflicts + " services have port conflicts")
-                                    : "Environment ready");
-                            font-size: Theme.font-base;
-                            font-weight: 600;
-                            color: Theme.text;
+                        if root.services-failed > 0 : InlineStatusBadge {
+                            label: "Attention";
+                            tone: "danger";
                         }
-                        Text {
-                            text: root.services-failed > 0
-                                ? "Open Services to inspect logs and restart failed instances."
-                                : (root.services-conflicts > 0
-                                    ? "Open Ports or Services to inspect conflicting processes and change ports."
-                                    : "Local data directories and the SQLite registry are initialized.");
-                            font-size: Theme.font-xs;
-                            color: Theme.text-muted;
-                            wrap: word-wrap;
+                        if root.services-failed == 0 && root.services-conflicts > 0 : InlineStatusBadge {
+                            label: "Warning";
+                            tone: "warning";
+                        }
+                        if root.services-failed == 0 && root.services-conflicts == 0 : InlineStatusBadge {
+                            label: "Ready";
+                            tone: "success";
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+
+                            Text {
+                                text: root.services-failed > 0
+                                    ? (root.services-failed == 1
+                                        ? "1 service failed"
+                                        : root.services-failed + " services failed")
+                                    : (root.services-conflicts > 0
+                                        ? (root.services-conflicts == 1
+                                            ? "1 service has a port conflict"
+                                            : root.services-conflicts + " services have port conflicts")
+                                        : "Environment ready");
+                                font-size: Theme.font-base;
+                                font-weight: 600;
+                                color: Theme.summary-text;
+                            }
+                            Text {
+                                text: root.services-failed > 0
+                                    ? "Open Services to inspect logs and restart failed instances."
+                                    : (root.services-conflicts > 0
+                                        ? "Open Ports or Services to inspect conflicting processes and change ports."
+                                        : "Local data directories and the SQLite registry are initialized.");
+                                font-size: Theme.font-xs;
+                                color: Theme.summary-muted;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        if root.services-failed > 0 : Button {
+                            text: "Review Services";
+                            clicked => { root.open-services(); }
+                        }
+                        if root.services-failed == 0 && root.services-conflicts > 0 : Button {
+                            text: "Inspect Ports";
+                            clicked => { root.open-ports(); }
                         }
                     }
+                    HorizontalLayout {
+                        spacing: Theme.spacing;
 
-                    if root.services-failed > 0 : Button {
-                        text: "Review Services";
-                        clicked => { root.open-services(); }
-                    }
-                    if root.services-failed == 0 && root.services-conflicts > 0 : Button {
-                        text: "Inspect Ports";
-                        clicked => { root.open-ports(); }
+                        MetricCard { title: "Services running"; value: root.services-running + " / " + root.services-total; }
+                        MetricCard { title: "Runtimes"; value: "\{root.runtime-count}"; }
+                        MetricCard { title: "Projects"; value: "\{root.projects.length}"; }
+                        MetricCard { title: "Service conflicts"; value: "\{root.services-conflicts}"; }
                     }
                 }
             }
 
             Rectangle {
-                background: Theme.surface;
-                border-radius: Theme.radius;
-                border-width: 1px;
-                border-color: Theme.border;
+                preferred-height: root.split
+                    ? max(quick.preferred-height, secondary.preferred-height)
+                    : quick.preferred-height + 16px + secondary.preferred-height;
+                quick := Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: root.split ? (parent.width - 16px) * 0.55 : parent.width;
+                    height: self.preferred-height;
+                    background: Theme.surface;
+                    border-radius: Theme.card-radius;
+                    border-width: 1px;
+                    border-color: Theme.border;
 
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 10px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
 
-                    HorizontalLayout {
-                        spacing: 8px;
-                        cross-axis-alignment: center;
-
-                        Text {
-                            text: "Quick Services";
-                            font-size: Theme.font-md;
-                            font-weight: 600;
-                            color: Theme.text;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        if root.services.length > 0 : Button {
-                            text: "Open Services";
-                            clicked => { root.open-services(); }
-                        }
-                    }
-
-                    if root.services.length == 0 : VerticalLayout {
-                        spacing: 8px;
-
-                        Text {
-                            text: "No services registered yet. Add Mailpit, PostgreSQL, Nginx, MySQL, MariaDB, Redis, Apache, or Memcached from the Services page to get quick Start / Stop controls here.";
-                            font-size: Theme.font-sm;
-                            color: Theme.text-muted;
-                            wrap: word-wrap;
-                        }
                         HorizontalLayout {
-                            alignment: start;
-                            Button {
-                                text: "Go to Services";
-                                primary: true;
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+
+                            Text {
+                                text: "Quick Services";
+                                font-size: Theme.font-md;
+                                font-weight: 600;
+                                color: Theme.text;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            if root.services.length > 0 : Button {
+                                text: "Open Services";
                                 clicked => { root.open-services(); }
                             }
                         }
-                    }
 
-                    if root.services.length > 0 : VerticalLayout {
-                        spacing: 8px;
+                        if root.services.length == 0 : VerticalLayout {
+                            spacing: 8px;
 
-                        for service in root.services : Rectangle {
-                            background: Theme.surface-muted;
-                            border-radius: Theme.radius-sm;
-
+                            Text {
+                                text: "Add a service to start or stop it from here.";
+                                font-size: Theme.font-sm;
+                                color: Theme.text-muted;
+                                wrap: word-wrap;
+                            }
                             HorizontalLayout {
-                                padding: 10px;
-                                spacing: 8px;
-                                cross-axis-alignment: center;
+                                alignment: start;
+                                PrimaryButton {
+                                    text: "Go to Services";
 
-                                Text {
-                                    text: service.name;
-                                    font-size: Theme.font-base;
-                                    font-weight: 600;
-                                    color: Theme.text;
-                                    vertical-alignment: center;
+                                    clicked => { root.open-services(); }
                                 }
-                                StatusBadge {
-                                    kind: StatusHelpers.status-kind(service.status);
-                                }
-                                Text {
-                                    text: service.source == "managed" ? "Managed" : "External";
-                                    font-size: Theme.font-xs;
-                                    color: Theme.text-muted;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                                if service.can-start : Button {
-                                    text: "Start";
-                                    clicked => { root.start-service(service.id); }
-                                }
-                                if service.can-stop : Button {
-                                    text: "Stop";
-                                    clicked => { root.stop-service(service.id); }
-                                }
-                                if service.can-restart : Button {
-                                    text: "Restart";
-                                    clicked => { root.restart-service(service.id); }
-                                }
-                                if service.can-open-web-ui : Button {
-                                    text: "Web UI";
-                                    clicked => { root.open-web-ui(service.id); }
+                            }
+                        }
+
+                        if root.services.length > 0 : VerticalLayout {
+                            spacing: 8px;
+
+                            for service in root.services : Rectangle {
+                                background: Theme.surface-muted;
+                                border-radius: Theme.radius-sm;
+
+                                HorizontalLayout {
+                                    padding: 10px;
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+
+                                    Text {
+                                        text: service.name;
+                                        font-size: Theme.font-base;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                    }
+                                    StatusBadge {
+                                        kind: StatusHelpers.status-kind(service.status);
+                                    }
+                                    Text {
+                                        text: service.ports-summary;
+                                        font-size: Theme.font-xs;
+                                        color: Theme.text-muted;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                    }
+                                    if service.can-start : Button {
+                                        text: "Start";
+                                        clicked => { root.start-service(service.id); }
+                                    }
+                                    if service.can-stop : Button {
+                                        text: "Stop";
+                                        clicked => { root.stop-service(service.id); }
+                                    }
+                                    if service.can-restart : Button {
+                                        text: "Restart";
+                                        clicked => { root.restart-service(service.id); }
+                                    }
+                                    if service.can-open-web-ui : Button {
+                                        text: "Web UI";
+                                        clicked => { root.open-web-ui(service.id); }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            Rectangle {
-                background: Theme.surface;
-                border-radius: Theme.radius;
-                border-width: 1px;
-                border-color: Theme.border;
+                secondary := VerticalLayout {
+                    x: root.split ? quick.width + 16px : 0px;
+                    y: root.split ? 0px : quick.height + 16px;
+                    width: root.split ? parent.width - quick.width - 16px : parent.width;
+                    height: self.preferred-height;
+                    spacing: 16px;
+                    Rectangle {
+                        background: Theme.surface;
+                        border-radius: Theme.card-radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
 
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 10px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
 
-                    HorizontalLayout {
-                        spacing: 8px;
-                        cross-axis-alignment: center;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                cross-axis-alignment: center;
 
-                        Text {
-                            text: "Recent Projects";
-                            font-size: Theme.font-md;
-                            font-weight: 600;
-                            color: Theme.text;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        if root.projects.length > 0 : Button {
-                            text: "Open Projects";
-                            clicked => { root.open-projects(); }
-                        }
-                    }
+                                Text {
+                                    text: "Recent Projects";
+                                    font-size: Theme.font-md;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if root.projects.length > 0 : Button {
+                                    text: "Open Projects";
+                                    clicked => { root.open-projects(); }
+                                }
+                            }
 
-                    if root.projects.length == 0 : VerticalLayout {
-                        spacing: 8px;
+                            if root.projects.length == 0 : VerticalLayout {
+                                spacing: 8px;
 
-                        Text {
-                            text: "No projects registered yet. Register a project folder to pin runtimes and launch your editor or terminal.";
-                            font-size: Theme.font-sm;
-                            color: Theme.text-muted;
-                            wrap: word-wrap;
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            Button {
-                                text: "Go to Projects";
-                                clicked => { root.open-projects(); }
+                                Text {
+                                    text: "No projects registered yet. Register a project folder to pin runtimes and launch your editor or terminal.";
+                                    font-size: Theme.font-sm;
+                                    color: Theme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    Button {
+                                        text: "Go to Projects";
+                                        clicked => { root.open-projects(); }
+                                    }
+                                }
+                            }
+
+                            if root.projects.length > 0 : VerticalLayout {
+                                spacing: 8px;
+
+                                for project in root.projects : Rectangle {
+                                    background: Theme.surface-muted;
+                                    border-radius: Theme.radius-sm;
+
+                                    HorizontalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+
+                                            Text {
+                                                text: project.name;
+                                                font-size: Theme.font-base;
+                                                font-weight: 600;
+                                                color: Theme.text;
+                                            }
+                                            Text {
+                                                text: project.path;
+                                                font-size: Theme.font-xs;
+                                                color: Theme.text-muted;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        Button {
+                                            text: "Open";
+                                            clicked => { root.open-projects(); }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    if root.projects.length > 0 : VerticalLayout {
-                        spacing: 8px;
-
-                        for project in root.projects : Rectangle {
-                            background: Theme.surface-muted;
-                            border-radius: Theme.radius-sm;
-
+                    Rectangle {
+                        background: Theme.surface;
+                        border-radius: Theme.card-radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            Text { text: "Check a port"; color: Theme.text; font-weight: 600; }
                             HorizontalLayout {
-                                padding: 10px;
                                 spacing: 8px;
-                                cross-axis-alignment: center;
-
-                                VerticalLayout {
+                                LineEdit {
+                                    text <=> root.port-input;
+                                    placeholder-text: "Port number";
+                                    accessible-label: "Port number";
                                     horizontal-stretch: 1;
-                                    spacing: 2px;
-
-                                    Text {
-                                        text: project.name;
-                                        font-size: Theme.font-base;
-                                        font-weight: 600;
-                                        color: Theme.text;
-                                    }
-                                    Text {
-                                        text: project.path;
-                                        font-size: Theme.font-xs;
-                                        color: Theme.text-muted;
-                                        overflow: elide;
-                                    }
+                                    accepted(text) => { root.check-port(text); }
                                 }
-                                Button {
-                                    text: "Open";
-                                    clicked => { root.open-projects(); }
-                                }
+                                Button { text: "Check"; clicked => { root.check-port(root.port-input); } }
+                            }
+                            if root.port-message != "" : Text {
+                                text: root.port-message;
+                                color: root.port-ok ? Theme.success : Theme.danger;
+                                wrap: word-wrap;
                             }
                         }
                     }
