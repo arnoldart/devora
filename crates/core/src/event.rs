@@ -51,6 +51,7 @@ pub struct ManagedOptionView {
 /// Configured port row rendered on the Ports page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortRowView {
+    pub service_id: String,
     pub label: String,
     pub host: String,
     pub port: u16,
@@ -248,6 +249,7 @@ pub struct AppState {
     pub database_ready: bool,
     pub external_editor: String,
     pub close_to_tray: bool,
+    pub dark_appearance: bool,
     pub hosts_file: String,
     pub hosts_preview: String,
     pub certificates_dir: String,
@@ -297,6 +299,9 @@ pub enum AppEvent {
         available: bool,
         owner: String,
         message: String,
+    },
+    ProjectRegistrationFinished {
+        error: Option<String>,
     },
     ProjectCommandOutput {
         project_id: String,

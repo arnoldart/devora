@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { DangerButton } from "../components/controls.slint";
+import { DangerButton, SegmentedTab } from "../components/controls.slint";
 import { InlineStatusBadge } from "../components/status_badge.slint";
 import { AboutSlint, Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
 
@@ -75,6 +75,10 @@ export component SettingsView {
     callback open-certificates-folder();
     callback request-reset-settings();
 
+    private property <int> section: 0;
+    in property <bool> dark-appearance;
+    callback update-dark-appearance(bool);
+
     sv := ScrollView {
         width: 100%;
         height: 100%;
@@ -92,9 +96,29 @@ export component SettingsView {
                 color: Theme.text;
             }
 
-            Rectangle {
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                SegmentedTab {
+                    text: "General";
+                    active: root.section == 0;
+                    clicked => { root.section = 0; sv.content-y = 0px; }
+                }
+                SegmentedTab {
+                    text: "Storage and backup";
+                    active: root.section == 1;
+                    clicked => { root.section = 1; sv.content-y = 0px; }
+                }
+                SegmentedTab {
+                    text: "Domains and HTTPS";
+                    active: root.section == 2;
+                    clicked => { root.section = 2; sv.content-y = 0px; }
+                }
+            }
+
+            if root.section == 1 : Rectangle {
                 background: Theme.surface;
-                border-radius: Theme.radius;
+                border-radius: Theme.card-radius;
                 border-width: 1px;
                 border-color: Theme.border;
 
@@ -131,9 +155,9 @@ export component SettingsView {
                 }
             }
 
-            Rectangle {
+            if root.section == 0 : Rectangle {
                 background: Theme.surface;
-                border-radius: Theme.radius;
+                border-radius: Theme.card-radius;
                 border-width: 1px;
                 border-color: Theme.border;
 
@@ -146,6 +170,12 @@ export component SettingsView {
                         font-size: Theme.font-md;
                         font-weight: 600;
                         color: Theme.text;
+                    }
+
+                    CheckBox {
+                        text: "Dark appearance";
+                        checked: root.dark-appearance;
+                        toggled => { root.update-dark-appearance(self.checked); }
                     }
                     HorizontalLayout {
                         spacing: 10px;
@@ -210,9 +240,9 @@ export component SettingsView {
                 }
             }
 
-            Rectangle {
+            if root.section == 1 : Rectangle {
                 background: Theme.surface;
-                border-radius: Theme.radius;
+                border-radius: Theme.card-radius;
                 border-width: 1px;
                 border-color: Theme.border;
 
@@ -254,9 +284,9 @@ export component SettingsView {
                 }
             }
 
-            Rectangle {
+            if root.section == 2 : Rectangle {
                 background: Theme.surface;
-                border-radius: Theme.radius;
+                border-radius: Theme.card-radius;
                 border-width: 1px;
                 border-color: Theme.border;
 
@@ -385,9 +415,9 @@ export component SettingsView {
                 }
             }
 
-            Rectangle {
+            if root.section == 0 : Rectangle {
                 background: Theme.surface;
-                border-radius: Theme.radius;
+                border-radius: Theme.card-radius;
                 border-width: 1px;
                 border-color: Theme.danger.with-alpha(0.35);
 
@@ -418,9 +448,9 @@ export component SettingsView {
                 }
             }
 
-            Rectangle {
+            if root.section == 0 : Rectangle {
                 background: Theme.surface;
-                border-radius: Theme.radius;
+                border-radius: Theme.card-radius;
                 border-width: 1px;
                 border-color: Theme.border;
 
@@ -496,7 +526,7 @@ export component SettingsView {
                             min-width: 220px;
                             max-width: 300px;
                             height: 110px;
-                            border-radius: Theme.radius;
+                            border-radius: Theme.card-radius;
                             background: Theme.surface-muted;
 
                             AboutSlint { }

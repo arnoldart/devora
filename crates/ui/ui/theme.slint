@@ -4,32 +4,38 @@
 export global Theme {
     in-out property <bool> dark-mode: false;
 
-    out property <color> bg: dark-mode ? #0f1317 : #f4f6f8;
-    out property <color> surface: dark-mode ? #171c22 : #ffffff;
-    out property <color> surface-muted: dark-mode ? #1f262e : #eef1f5;
-    out property <color> border: dark-mode ? #2b343d : #dce1e7;
-    out property <color> text: dark-mode ? #e7ecf1 : #1a2128;
-    out property <color> text-muted: dark-mode ? #98a5b1 : #5e6a76;
+    out property <color> bg: dark-mode ? #121816 : #f6f7f4;
+    out property <color> surface: dark-mode ? #19201f : #ffffff;
+    out property <color> surface-muted: dark-mode ? #252f2d : #eef0ed;
+    out property <color> border: dark-mode ? #35403e : #e3e5e1;
+    out property <color> text: dark-mode ? #f3f5f2 : #202322;
+    out property <color> text-muted: dark-mode ? #afbab5 : #626865;
 
     // Adjusted for >= 4.5:1 contrast on accent-soft and surface.
-    out property <color> accent: dark-mode ? #60a5fa : #1d4ed8;
-    out property <color> accent-on: dark-mode ? #0f172a : #ffffff;
-    out property <color> accent-soft: dark-mode ? #1e3a5f : #dbeafe;
-    out property <color> focus-ring: dark-mode ? #93c5fd : #1d4ed8;
+    out property <color> accent: dark-mode ? #ff885d : #bd3b13;
+    out property <color> accent-on: dark-mode ? #19201f : #ffffff;
+    out property <color> accent-soft: dark-mode ? #422b21 : #ffede4;
+    out property <color> focus-ring: dark-mode ? #ffac8d : #bd3b13;
 
     // Adjusted for >= 4.5:1 contrast on surface-muted and success-soft.
-    out property <color> success: dark-mode ? #4ade80 : #166534;
-    out property <color> success-soft: dark-mode ? #14351f : #dcfce7;
+    out property <color> success: dark-mode ? #7ee0b3 : #177354;
+    out property <color> success-soft: dark-mode ? #143c2d : #e3f6ec;
 
     out property <color> warning: dark-mode ? #fbbf24 : #92400e;
     out property <color> warning-soft: dark-mode ? #3a2c0a : #fef3c7;
 
-    out property <color> danger: dark-mode ? #f87171 : #991b1b;
-    out property <color> danger-on: dark-mode ? #0f172a : #ffffff;
+    out property <color> danger: dark-mode ? #ff8a84 : #a92b2b;
+    out property <color> danger-on: dark-mode ? #19201f : #ffffff;
     out property <color> danger-soft: dark-mode ? #3b1515 : #fee2e2;
     out property <color> danger-soft-hover: dark-mode ? #4c1d1d : #fecaca;
 
     out property <color> neutral-soft: dark-mode ? #262f38 : #e8ecf0;
+    out property <color> sidebar: dark-mode ? #121816 : #f1f2ee;
+    out property <color> summary: dark-mode ? #293534 : #202725;
+    out property <color> summary-text: #f3f5f2;
+    out property <color> summary-muted: #cbd3cd;
+    out property <length> card-radius: 14px;
+
     out property <color> backdrop: #00000066;
 
     // Typography scale (floor 12px for readability).
@@ -39,13 +45,13 @@ export global Theme {
     out property <length> font-md: 15px;
     out property <length> font-lg: 16px;
     out property <length> font-xl: 18px;
-    out property <length> font-metric: 22px;
-    out property <length> font-page: 24px;
+    out property <length> font-metric: 30px;
+    out property <length> font-page: 31px;
 
     out property <length> radius: 8px;
     out property <length> radius-sm: 6px;
     out property <length> radius-pill: 12px;
     out property <length> spacing: 12px;
     out property <length> page-padding: 24px;
-    out property <length> sidebar-width: 220px;
+    out property <length> sidebar-width: 212px;
 }

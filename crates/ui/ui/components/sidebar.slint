@@ -3,14 +3,15 @@ import { Theme } from "../theme.slint";
 component SidebarItem inherits Rectangle {
     in property <string> label;
     in property <image> icon;
+    in property <string> count: "";
     in property <bool> active: false;
     callback clicked();
 
-    height: 38px;
+    height: 42px;
     border-radius: Theme.radius;
     border-width: fs.has-focus ? 2px : 0px;
     border-color: Theme.focus-ring;
-    background: root.active ? Theme.accent-soft
+    background: root.active ? Theme.surface
         : (ta.pressed ? Theme.neutral-soft
         : (ta.has-hover ? Theme.surface-muted : transparent));
 
@@ -52,6 +53,14 @@ component SidebarItem inherits Rectangle {
             color: root.active ? Theme.accent : Theme.text;
             vertical-alignment: center;
         }
+        if root.count != "" : Text {
+            text: root.count;
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
     }
 
     ta := TouchArea {
@@ -65,10 +74,12 @@ component SidebarItem inherits Rectangle {
 
 export component Sidebar inherits Rectangle {
     in property <int> current-page: 0;
+    in property <string> machine;
+    in property <int> service-count;
     callback navigate(int);
 
     width: Theme.sidebar-width;
-    background: Theme.surface;
+    background: Theme.sidebar;
 
     VerticalLayout {
         padding-top: 20px;
@@ -86,16 +97,17 @@ export component Sidebar inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Rectangle {
-                    width: 28px;
-                    height: 28px;
+                    width: 36px;
+                    height: 36px;
                     border-radius: 7px;
+                    background: Theme.accent;
                     clip: true;
 
                     Image {
-                        source: @image-url("../../../../assets/logo.png");
-                        width: 100%;
-                        height: 100%;
-                        image-fit: cover;
+                        source: @image-url("../../../../assets/icons/services.svg");
+                        width: 22px;
+                        height: 22px;
+                        colorize: Theme.accent-on;
                     }
                 }
             }
@@ -116,6 +128,7 @@ export component Sidebar inherits Rectangle {
         }
         SidebarItem {
             label: "Services";
+            count: root.service-count == 0 ? "" : "\{root.service-count}";
             icon: @image-url("../../../../assets/icons/services.svg");
             active: root.current-page == 1;
             clicked => { root.navigate(1); }
@@ -132,12 +145,6 @@ export component Sidebar inherits Rectangle {
             active: root.current-page == 3;
             clicked => { root.navigate(3); }
         }
-        SidebarItem {
-            label: "Settings";
-            icon: @image-url("../../../../assets/icons/settings.svg");
-            active: root.current-page == 4;
-            clicked => { root.navigate(4); }
-        }
 
         Rectangle {
             vertical-stretch: 1;
@@ -145,12 +152,19 @@ export component Sidebar inherits Rectangle {
             background: transparent;
         }
 
-        Text {
-            text: "Local-first environment manager";
-            color: Theme.text-muted;
-            font-size: Theme.font-xs;
-            wrap: word-wrap;
-            horizontal-alignment: left;
+        SidebarItem {
+            label: "Settings";
+            icon: @image-url("../../../../assets/icons/settings.svg");
+            active: root.current-page == 4;
+            clicked => { root.navigate(4); }
+        }
+
+        Rectangle { height: 1px; background: Theme.border; }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 4px;
+            Text { text: "Local machine"; color: Theme.text; font-weight: 600; font-size: Theme.font-base; }
+            Text { text: root.machine; color: Theme.text-muted; font-size: Theme.font-xs; overflow: elide; }
         }
     }
 }

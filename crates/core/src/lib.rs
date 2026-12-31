@@ -8,7 +8,7 @@ mod event;
 pub mod export;
 mod local_domain;
 
-pub use app::{AppCore, CLOSE_TO_TRAY_SETTING_KEY};
+pub use app::{AppCore, CLOSE_TO_TRAY_SETTING_KEY, DARK_APPEARANCE_SETTING_KEY};
 pub use command::AppCommand;
 pub use error::CoreError;
 pub use event::{

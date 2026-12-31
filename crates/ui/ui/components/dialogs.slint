@@ -1,3 +1,4 @@
+import { PrimaryButton } from "controls.slint";
 import { Theme } from "../theme.slint";
 import { DangerButton, FilterPill, SegmentedTab } from "controls.slint";
 import { InlineStatusBadge } from "status_badge.slint";
@@ -15,6 +16,7 @@ export component AddServiceDialog {
     in property <string> progress-label: "";
     in property <float> progress-fraction: 0.0;
     in property <string> progress-detail: "";
+    in property <string> operation-error;
 
     callback close();
     callback scan();
@@ -30,8 +32,8 @@ export component AddServiceDialog {
     // "All" | "Databases" | "Web Servers" | "Runtimes" | "Tools"
     private property <string> active-category: "All";
 
-    width: Math.min(780px, root.available-width - 48px);
-    height: Math.min(600px, root.available-height - 48px);
+    width: Math.min(934px, root.available-width - 48px);
+    height: Math.min(752px, root.available-height - 48px);
 
     Rectangle {
         background: Theme.surface;
@@ -101,6 +103,21 @@ export component AddServiceDialog {
                             root.initial-tab = 1;
                             root.scan();
                         }
+                    }
+                }
+            }
+
+            if root.operation-error != "" : Rectangle {
+                background: Theme.danger-soft;
+                border-radius: Theme.radius;
+                VerticalLayout {
+                    padding: 12px;
+                    Text {
+                        text: root.operation-error;
+                        color: Theme.danger;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 54px;
                     }
                 }
             }
@@ -362,9 +379,9 @@ export component AddServiceDialog {
                         enabled: !root.downloading;
                         clicked => { root.scan(); }
                     }
-                    Button {
+                    PrimaryButton {
                         text: "Browse Binary…";
-                        primary: true;
+
                         enabled: !root.downloading;
                         clicked => { root.browse-binary(); }
                     }
@@ -488,6 +505,7 @@ export component LogViewerPanel {
     in property <length> available-height: 640px;
     in property <string> service-name: "";
     in property <string> log-dir: "";
+    private property <bool> stderr: false;
     in property <string> stdout-text: "";
     in property <string> stderr-text: "";
 
@@ -561,39 +579,33 @@ export component LogViewerPanel {
                 }
             }
 
-            sv-logs := ScrollView {
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                SegmentedTab { text: "STDOUT"; active: !root.stderr; clicked => { root.stderr = false; sv-logs.content-y = 0px; } }
+                SegmentedTab { text: "STDERR"; active: root.stderr; clicked => { root.stderr = true; sv-logs.content-y = 0px; } }
+            }
+
+            Rectangle {
                 vertical-stretch: 1;
-
-                VerticalLayout {
-                    width: sv-logs.visible-width;
-                    alignment: start;
-                    spacing: 8px;
-
-                    Text {
-                        text: "STDOUT";
-                        font-size: Theme.font-xs;
-                        font-weight: 700;
-                        color: Theme.text-muted;
-                    }
-                    Text {
-                        text: root.stdout-text == "" ? "(no stdout output yet)" : root.stdout-text;
-                        font-family: "monospace";
-                        font-size: Theme.font-xs;
-                        color: Theme.text;
-                        wrap: word-wrap;
-                    }
-                    Text {
-                        text: "STDERR";
-                        font-size: Theme.font-xs;
-                        font-weight: 700;
-                        color: Theme.text-muted;
-                    }
-                    Text {
-                        text: root.stderr-text == "" ? "(no stderr output yet)" : root.stderr-text;
-                        font-family: "monospace";
-                        font-size: Theme.font-xs;
-                        color: Theme.text;
-                        wrap: word-wrap;
+                background: Theme.summary;
+                border-radius: Theme.radius;
+                sv-logs := ScrollView {
+                    width: 100%;
+                    height: 100%;
+                    VerticalLayout {
+                        width: sv-logs.visible-width;
+                        padding: 16px;
+                        alignment: start;
+                        Text {
+                            text: root.stderr
+                                ? (root.stderr-text == "" ? "No stderr output yet" : root.stderr-text)
+                                : (root.stdout-text == "" ? "No stdout output yet" : root.stdout-text);
+                            font-family: "monospace";
+                            font-size: Theme.font-sm;
+                            color: Theme.summary-text;
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }
@@ -696,9 +708,9 @@ export component EditPortsDialog {
                     text: "Cancel";
                     clicked => { root.close(); }
                 }
-                Button {
+                PrimaryButton {
                     text: "Save Ports";
-                    primary: true;
+
                     clicked => { root.save(root.port1-value, root.port2-value); }
                 }
             }
@@ -929,6 +941,63 @@ export component ConfirmRemoveRuntimeDialog {
                     text: "Remove Runtime";
                     clicked => { root.confirm(); }
                 }
+            }
+        }
+    }
+}
+
+export component RegisterProjectDialog inherits Rectangle {
+    in-out property <string> project-name;
+    in-out property <string> project-path;
+    in property <bool> pending;
+    in property <string> error;
+    callback cancel();
+    callback register(string, string);
+
+    width: 536px;
+    height: 352px;
+    background: Theme.surface;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+
+        Text { text: "Register project"; font-size: Theme.font-xl; font-weight: 700; color: Theme.text; }
+        Text { text: "Project folder"; color: Theme.text; }
+        LineEdit {
+            enabled: !root.pending;
+            text <=> root.project-path;
+            accessible-label: "Project folder";
+            placeholder-text: "/path/to/project";
+        }
+        Text { text: "Display name (optional)"; color: Theme.text; }
+        LineEdit {
+            enabled: !root.pending;
+            text <=> root.project-name;
+            accessible-label: "Project display name";
+            placeholder-text: "Use folder name";
+        }
+        if root.error != "" : Text {
+            text: root.error;
+            color: Theme.danger;
+            font-size: Theme.font-xs;
+            wrap: word-wrap;
+            max-height: 62px;
+            overflow: elide;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancel"; enabled: !root.pending; clicked => { root.cancel(); } }
+            PrimaryButton {
+                text: root.pending ? "Registering…" : "Register project";
+
+                enabled: !root.pending && root.project-path != "";
+                clicked => { root.register(root.project-name, root.project-path); }
             }
         }
     }

@@ -3,18 +3,20 @@ import { Button } from "std-widgets.slint";
 
 // Distinct destructive action button with accessible keyboard focus and
 // explicit hover/pressed/disabled states.
-export component DangerButton inherits Rectangle {
+component ActionButton inherits Rectangle {
+    in property <bool> primary: false;
     in property <string> text;
     in property <bool> enabled: true;
     callback clicked();
 
-    min-height: 30px;
+    min-height: root.primary ? 36px : 30px;
     border-radius: Theme.radius-sm;
     border-width: fs.has-focus ? 2px : 1px;
     border-color: !root.enabled ? Theme.border
         : fs.has-focus ? Theme.focus-ring
-        : Theme.danger.with-alpha(0.45);
+        : root.primary ? Theme.accent : Theme.danger.with-alpha(0.45);
     background: !root.enabled ? Theme.neutral-soft
+        : root.primary ? (ta.has-hover ? Theme.accent.darker(0.1) : Theme.accent)
         : ta.pressed ? Theme.danger-soft-hover
         : ta.has-hover ? Theme.danger-soft-hover
         : Theme.danger-soft;
@@ -46,7 +48,7 @@ export component DangerButton inherits Rectangle {
             text: root.text;
             font-size: Theme.font-sm;
             font-weight: 600;
-            color: root.enabled ? Theme.danger : Theme.text-muted;
+            color: root.enabled ? (root.primary ? Theme.accent-on : Theme.danger) : Theme.text-muted;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -61,6 +63,9 @@ export component DangerButton inherits Rectangle {
         }
     }
 }
+
+export component DangerButton inherits ActionButton { }
+export component PrimaryButton inherits ActionButton { primary: true; }
 
 // Accessible tab button with a clear active underline indicator.
 export component TabButton inherits Rectangle {

@@ -24,6 +24,7 @@ use crate::{local_domain, AppCommand, AppEvent, CoreError};
 
 mod snapshot;
 
+pub const DARK_APPEARANCE_SETTING_KEY: &str = "app.dark_appearance";
 pub const CLOSE_TO_TRAY_SETTING_KEY: &str = "app.close_to_tray";
 
 struct InstallProgress {
@@ -1732,24 +1733,44 @@ impl AppCore {
     // -----------------------------------------------------------------------
 
     fn register_project_impl(&self, name: Option<&str>, raw_path: &str) -> Vec<AppEvent> {
-        let project = match project_mgr::create_project(name, raw_path) {
-            Ok(project) => project,
-            Err(error) => return error_event(error.to_string()),
-        };
-        if let Ok(Some(existing)) = self.db.projects().find_by_path(&project.path) {
-            return error_event(format!(
-                "Project '{}' is already registered for {}",
-                existing.name, existing.path
-            ));
+        let result = (|| {
+            let project =
+                project_mgr::create_project(name, raw_path).map_err(|error| error.to_string())?;
+            if let Some(existing) = self
+                .db
+                .projects()
+                .find_by_path(&project.path)
+                .map_err(|error| format!("Failed to check project path: {error}"))?
+            {
+                return Err(format!(
+                    "Project '{}' is already registered for {}",
+                    existing.name, existing.path
+                ));
+            }
+            self.db
+                .projects()
+                .upsert(&project)
+                .map_err(|error| format!("Failed to save project: {error}"))?;
+            Ok(project.name)
+        })();
+
+        match result {
+            Ok(name) => {
+                let mut events = self.state_events();
+                events.push(AppEvent::ProjectRegistrationFinished { error: None });
+                events.push(AppEvent::NoticeOccurred {
+                    message: format!("Registered project '{name}'"),
+                });
+                events
+            }
+            Err(message) => {
+                let mut events = error_event(message.clone());
+                events.push(AppEvent::ProjectRegistrationFinished {
+                    error: Some(message),
+                });
+                events
+            }
         }
-        if let Err(error) = self.db.projects().upsert(&project) {
-            return error_event(format!("Failed to save project: {error}"));
-        }
-        let mut events = self.state_events();
-        events.push(AppEvent::NoticeOccurred {
-            message: format!("Registered project '{}'", project.name),
-        });
-        events
     }
 
     fn rename_project_impl(&self, id: &str, name: &str) -> Vec<AppEvent> {

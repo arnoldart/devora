@@ -7,6 +7,7 @@ import {
     ConfirmRemoveRuntimeDialog,
     EditPortsDialog,
     LogViewerPanel,
+    RegisterProjectDialog,
 } from "components/dialogs.slint";
 import { DashboardView } from "views/dashboard.slint";
 import { ServicesView } from "views/services.slint";
@@ -62,6 +63,8 @@ export component MainWindow inherits Window {
     icon: @image-url("../../../assets/logo.png");
     min-width: 960px;
     min-height: 640px;
+    preferred-width: 1360px;
+    preferred-height: 880px;
     background: Theme.bg;
     default-font-size: Theme.font-base;
 
@@ -97,6 +100,14 @@ export component MainWindow inherits Window {
     in property <int> unified-total-count: 0;
     in property <int> unified-daemon-count: 0;
     in property <int> unified-runtime-count: 0;
+    in-out property <string> selected-service-key;
+    in-out property <string> services-filter: "all";
+    in-out property <bool> dark-appearance: false;
+    callback update-dark-appearance(bool);
+    changed dark-appearance => {
+        Theme.dark-mode = root.dark-appearance;
+        Palette.color-scheme = root.dark-appearance ? ColorScheme.dark : ColorScheme.light;
+    }
     in-out property <string> services-search: "";
     in property <[UnifiedCatalogRow]> unified-catalog;
     in-out property <string> catalog-search: "";
@@ -106,6 +117,9 @@ export component MainWindow inherits Window {
     // Legacy state kept for Dashboard & Projects views
     in property <[ServiceRow]> services;
     in property <[PortRow]> port-rows;
+    in property <[ProjectRow]> filtered-projects;
+    in-out property <string> project-query;
+    callback project-search-changed(string);
     in property <[RuntimeRow]> runtimes;
 
     // Tahap 3 state
@@ -158,13 +172,36 @@ export component MainWindow inherits Window {
     in-out property <string> remove-runtime-install-dir: "";
     in-out property <bool> show-apply-hosts: false;
     in-out property <bool> show-reset-settings: false;
-    out property <bool> any-modal-open: root.show-add-dialog
+    private property <string> force-stop-id;
+    in-out property <bool> show-project-registration;
+    in-out property <bool> registration-pending;
+    in-out property <string> registration-error;
+    in-out property <string> registration-name;
+    in-out property <string> registration-path;
+    function cancel-registration() {
+        root.show-project-registration = false;
+        root.registration-name = "";
+        root.registration-path = "";
+        root.registration-error = "";
+    }
+    out property <bool> any-modal-open: root.force-stop-id != "" || root.show-project-registration || root.show-add-dialog
         || root.show-logs
         || root.show-edit
         || root.show-remove
         || root.show-remove-runtime
         || root.show-apply-hosts
         || root.show-reset-settings;
+
+    function open-port-editor(id: string, name: string, p1label: string, p1: int, p2label: string, p2: int, has2: bool) {
+        root.edit-id = id;
+        root.edit-name = name;
+        root.edit-port1-label = p1label;
+        root.edit-port1 = p1;
+        root.edit-port2-label = p2label;
+        root.edit-port2 = p2;
+        root.edit-has-port2 = has2;
+        root.show-edit = true;
+    }
 
     // Existing callbacks
     callback open-logs-folder();
@@ -240,6 +277,8 @@ export component MainWindow inherits Window {
             height: 100%;
 
             Sidebar {
+                machine: root.os-name + " · " + root.arch;
+                service-count: root.unified-total-count;
             current-page: root.current-page;
             navigate(page) => {
                 root.current-page = page;
@@ -268,16 +307,21 @@ export component MainWindow inherits Window {
                         y: 0px;
                         width: 100%;
                         height: 100%;
-                        os-name: root.os-name;
-                        os-version: root.os-version;
-                        arch: root.arch;
-                        app-version: root.app-version;
                         services-total: root.services-total;
                         services-running: root.services-running;
                         services-failed: root.services-failed;
                         services-conflicts: root.services-conflicts;
                         services: root.services;
                         projects: root.projects;
+                        runtime-count: root.unified-runtime-count;
+                        port-message: root.custom-port-message;
+                        port-ok: root.custom-port-ok;
+                        check-port(text) => { root.check-port(text); }
+                        add-service => {
+                            root.add-dialog-tab = 0;
+                            root.show-add-dialog = true;
+                            root.scan-all();
+                        }
                         start-service(id) => { root.start-service(id); }
                         stop-service(id) => { root.stop-service(id); }
                         restart-service(id) => { root.restart-service(id); }
@@ -296,6 +340,8 @@ export component MainWindow inherits Window {
                         daemon-count: root.unified-daemon-count;
                         runtime-count: root.unified-runtime-count;
                         filter-query <=> root.services-search;
+                        selected-key <=> root.selected-service-key;
+                        active-filter <=> root.services-filter;
                         installing: root.installing;
                         install-label: root.install-label;
                         install-progress: root.install-progress;
@@ -309,7 +355,7 @@ export component MainWindow inherits Window {
                         search-changed(q) => { root.services-search-changed(q); }
                         start-service(id) => { root.start-service(id); }
                         stop-service(id) => { root.stop-service(id); }
-                        force-stop-service(id) => { root.force-stop-service(id); }
+                        force-stop-service(id) => { root.force-stop-id = id; }
                         restart-service(id) => { root.restart-service(id); }
                         reload-service(id) => { root.reload-service(id); }
                         request-logs(id) => {
@@ -322,14 +368,7 @@ export component MainWindow inherits Window {
                             root.read-service-logs(id);
                         }
                         request-edit(id, name, p1label, p1, p2label, p2, has2) => {
-                            root.edit-id = id;
-                            root.edit-name = name;
-                            root.edit-port1-label = p1label;
-                            root.edit-port1 = p1;
-                            root.edit-port2-label = p2label;
-                            root.edit-port2 = p2;
-                            root.edit-has-port2 = has2;
-                            root.show-edit = true;
+                            root.open-port-editor(id, name, p1label, p1, p2label, p2, has2);
                         }
                         request-remove-service(id, name, service-type, source, data-dir) => {
                             root.remove-id = id;
@@ -366,6 +405,9 @@ export component MainWindow inherits Window {
                         width: 100%;
                         height: 100%;
                         projects: root.projects;
+                        filtered-projects: root.filtered-projects;
+                        query <=> root.project-query;
+                        search(text) => { root.project-search-changed(text); }
                         runtimes: root.runtimes;
                         services: root.services;
                         cmd-project-id: root.project-cmd-id;
@@ -373,7 +415,7 @@ export component MainWindow inherits Window {
                         cmd-stdout: root.project-cmd-stdout;
                         cmd-stderr: root.project-cmd-stderr;
                         cmd-success: root.project-cmd-success;
-                        register-project(name, path) => { root.register-project(name, path); }
+                        open-registration => { root.show-project-registration = true; }
                         rename-project(id, name) => { root.rename-project(id, name); }
                         remove-project(id) => { root.remove-project(id); }
                         open-folder(id) => { root.open-project-folder(id); }
@@ -398,6 +440,10 @@ export component MainWindow inherits Window {
                         custom-port-ok: root.custom-port-ok;
                         check-port(text) => { root.check-port(text); }
                         refresh-ports() => { root.refresh-ports(); }
+                        edit-port(service) => {
+                            root.open-port-editor(service.id, service.name, service.port1-label, service.port1-port,
+                                service.port2-label, service.port2-port, service.has-port2);
+                        }
                         copy-text(label, text) => { root.copy-text(label, text); }
                     }
                     if root.current-page == 4 : SettingsView {
@@ -405,6 +451,8 @@ export component MainWindow inherits Window {
                         y: 0px;
                         width: 100%;
                         height: 100%;
+                        dark-appearance: root.dark-appearance;
+                        update-dark-appearance(on) => { root.update-dark-appearance(on); }
                         data-dir: root.data-dir;
                         logs-dir: root.logs-dir;
                         config-dir: root.config-dir;
@@ -553,6 +601,7 @@ export component MainWindow inherits Window {
             progress-label: root.install-label;
             progress-fraction: root.install-progress;
             progress-detail: root.install-detail;
+            operation-error: root.error-message;
             close() => { root.show-add-dialog = false; }
             scan() => { root.scan-all(); }
             browse-binary() => { root.browse-local-binary("", ""); }
@@ -562,9 +611,11 @@ export component MainWindow inherits Window {
                 root.select-catalog-version(kind, type-id, idx);
             }
             install(kind, type-id, version) => {
+                root.error-message = "";
                 root.install-unified-item(kind, type-id, version);
             }
             load-detected(kind, type-id, binary-path) => {
+                root.error-message = "";
                 root.load-detected-item(kind, type-id, binary-path);
             }
             cancel-install() => { root.cancel-install(); }
@@ -657,6 +708,43 @@ export component MainWindow inherits Window {
             }
         }
     }
+    if root.show-project-registration : ModalOverlay {
+        close-on-escape: !root.registration-pending;
+        escape-pressed => { root.cancel-registration(); }
+        RegisterProjectDialog {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            project-name <=> root.registration-name;
+            project-path <=> root.registration-path;
+            pending: root.registration-pending;
+            error: root.registration-error;
+            cancel => { root.cancel-registration(); }
+            register(name, path) => {
+                root.registration-error = "";
+                root.registration-pending = true;
+                root.register-project(name, path);
+            }
+        }
+    }
+
+    if root.force-stop-id != "" : ModalOverlay {
+        escape-pressed => { root.force-stop-id = ""; }
+        ConfirmActionDialog {
+            available-width: root.width;
+            available-height: root.height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            title: "Force stop service?";
+            message: "Unsaved data may be lost. Use Force Stop if the service does not respond to Stop.";
+            confirm-label: "Force Stop";
+            cancel => { root.force-stop-id = ""; }
+            confirm => {
+                root.force-stop-service(root.force-stop-id);
+                root.force-stop-id = "";
+            }
+        }
+    }
+
     // Confirm apply hosts file modal overlay
     if root.show-apply-hosts : ModalOverlay {
         escape-pressed() => { root.show-apply-hosts = false; }
